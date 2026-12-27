@@ -1,0 +1,28 @@
+name: Core CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          check-latest: true
+          cache: false
+      - run: go test -count=1 ./...
+      - run: go vet ./...
+      - run: go build ./cmd/lchuang-image
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          python scripts/package.py --arch amd64
+          & '.\scripts\test-install.ps1' -Stage '.\build\windows-amd64'

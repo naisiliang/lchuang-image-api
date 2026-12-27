@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lchuang Image API"
+  short_description: "GPT Image & Gemini through your Codex gateway"
+  default_prompt: "Use $lchuang-image-api to generate an image."

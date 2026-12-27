@@ -1,0 +1,12 @@
+{
+  "defaults": {"model":"gemini-nano-banana-3","workflow":"product-detail","ratio":"3:4","resolution":"2K","format":"png"},
+  "shared_images": ["product.png"],
+  "tasks": [
+    {"name":"main","prompt":"Hero product on a clean backdrop; preserve the supplied product appearance. Consistent restrained commercial styling."},
+    {"name":"scene","prompt":"Show the same product in an appropriate everyday setting with the same palette and lighting direction."},
+    {"name":"detail","prompt":"Close-up of visible original materials and construction; do not invent hidden components."},
+    {"name":"features","prompt":"Show visual features that are directly visible in the reference; do not add unverified specifications or claims."},
+    {"name":"dimensions","prompt":"Create a dimension-layout draft with blank callout areas. Never invent numeric values."},
+    {"name":"brand","prompt":"Create a coordinated product campaign image with whitespace for supplied brand copy."}
+  ]
+}

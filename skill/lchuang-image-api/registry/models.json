@@ -1,0 +1,12 @@
+{
+  "gpt-image-2": {"family":"openai","flexible_size":true,"tiers":["1K","2K","4K"],"quality":["low","medium","high"],"mask":true,"max_input_images":16,"source":"Conservative GPT Image 2 Images profile; gateway mapping must be verified"},
+  "gpt-image-2.5": {"family":"openai","flexible_size":true,"tiers":["1K","2K","4K"],"quality":["low","medium","high"],"mask":true,"max_input_images":16,"source":"Gateway alias profile, not a claim of official ID or availability"},
+  "gpt-image-2.5-sunburst": {"family":"openai","flexible_size":true,"tiers":["1K","2K","4K"],"quality":["low","medium","high"],"mask":true,"max_input_images":16,"source":"Conservative Images API profile"},
+  "gpt-image-2.5-flare": {"family":"openai","flexible_size":true,"tiers":["1K","2K","4K"],"quality":["low","medium","high"],"mask":true,"max_input_images":16,"source":"Conservative Images API profile"},
+  "gpt-image-1": {"family":"openai","quality":["low","medium","high"],"background":true,"mask":true,"max_input_images":16,"source":"Legacy standard sizes profile; gateway availability not verified"},
+  "gemini-nano-banana-3": {"family":"gemini","ratios":["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9","1:4","4:1","1:8","8:1"],"tiers":["1K","2K","4K","8K"],"background":true,"max_input_images":8,"source":"Nano Banana 3 profile; native size/background and channel mapping require gateway validation"},
+  "gemini-nano-banana-2.1": {"family":"gemini","ratios":["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9"],"tiers":["1K","2K","4K"],"max_input_images":8,"source":"Conservative Nano Banana 2.1 profile"},
+  "gemini-3.1-flash-image": {"family":"gemini","ratios":["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9"],"tiers":["1K","2K","4K"],"max_input_images":8,"source":"Conservative Gemini Flash Image profile"},
+  "gemini-3-pro-image": {"family":"gemini","ratios":["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9"],"tiers":["1K","2K","4K"],"max_input_images":8,"source":"Conservative Gemini Pro Image profile; alias depends on gateway"},
+  "gemini-2.5-flash-image": {"family":"gemini","ratios":["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9"],"tiers":["1K"],"legacy_gemini":true,"max_input_images":3,"source":"Legacy generateContent profile; imageSize omitted"}
+}

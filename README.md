@@ -1,0 +1,67 @@
+# lchuang-image-api · v3.0 PRO (release candidate)
+
+Codex 生图 Skill：GPT Image + Gemini/Nano Banana 双引擎，动态模型名称、独立或继承网关、可恢复批量任务、专业提示词与图片质检。Windows 独立 Go 可执行文件，无须 Python/SDK/Go 运行环境。
+
+**当前为 v3.0.0-rc.1 验收候选版。** 本地构建和模拟测试不等于 Windows 实机或真实中转站通过。请先用测试渠道验收。默认模型按原要求保留 `gpt-image-2`，网关必须实际支持；新模型按精确 ID 透传，不承诺未知高级参数或全新协议。不要用此工具向未经授权的服务发送凭证。
+
+## 下载与安装（Windows 10/11）
+
+- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择 `v3.0.0-rc.1` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
+- [开发源码](https://github.com/naisiliang/lchuang-image-api/tree/main)：用于审查、开发和编译。
+
+
+
+1. 从可信 Release 下载 Windows `amd64`（Intel/AMD x64）或 `arm64`（ARM Windows）ZIP，核对 `.sha256`。解压后双击 `install.cmd`。不要下载 GitHub 自动生成的 Source code ZIP 用于安装。
+2. 输入真实的 Codex `config.toml` 或目录，可自定义 `auth.json` 和 provider。安装器默认优先升级已有 `.codex/skills/lchuang-image-api`；新安装建议 `~/.agents/skills`，也可直接指定真实 Skills 父目录。不要同时装两份同名 Skill。
+3. 确认显示的完整网关 URL 和密钥来源；只对可信网关输入 `YES`。安装不联网、不扣费，不改 Codex 配置。旧 Skill 移到 Skills 目录之外备份；本地独立配置和用户模型表保留。
+4. 重开 Codex 会话。直接输入：
+
+```text
+使用 $lchuang-image-api 生成一张海边日落图，16:9。
+使用 $lchuang-image-api，模型 gemini-nano-banana-3，生成一张手机宣传海报，9:16，4K。
+使用 $lchuang-image-api，模型 gpt-image-2.5，为上传的产品生成6张详情图，统一参考，禁止编造规格。
+```
+
+如果 Codex 未自动发现 Skill，显式使用 `$lchuang-image-api`，并核对安装父目录。Codex 沙箱可能需要批准实际图片请求的网络访问。
+
+## 从 GitHub 拉取并安装（包括 Codex）
+
+Windows PowerShell（需要 Git；不需要 Go 或 Python；候选 Release 资产必须已发布）：
+
+```powershell
+git clone https://github.com/naisiliang/lchuang-image-api.git
+cd lchuang-image-api
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-from-github.ps1
+```
+
+脚本从本仓库固定版本的 Release 下载与你的 Windows 架构对应的安装包和 SHA-256，先校验再解压，明确确认后启动交互安装。校验值来自同一发布仓库，用于完整性检查，不等同于独立代码签名。使用 Codex 时，也可以直接发送：
+
+```text
+请从 https://github.com/naisiliang/lchuang-image-api 拉取 lchuang-image-api，先阅读 README 和安装脚本，按 GitHub 安装方式下载并校验 Windows Release；由我确认网关与配置目录后完成安装。不要显示或复制 API Key，不要修改 Codex 的 config.toml 和 auth.json。
+```
+
+如果 Release 尚未生成，可使用下面的开发构建方式自行编译。单独复制 `skill/lchuang-image-api` 或仅使用通用 skill-installer 拉取目录不会包含独立 EXE，因此不能直接生图。必须完成发布包安装。升级时重新运行安装器，它会保留本地配置并备份上一版本。
+
+## 配置和协议
+
+默认每次读取绑定的 Codex `config.toml` / `auth.json`（或 provider `env_key`）。不用重复填 Key。高级用户把 Skill 内 `config.example.json` 复制为 `config.local.json`，按需设置 `gateway` 或 `providers.openai/gemini` 的 URL、Key 环境变量、协议等。JSON 空值继承 Codex；独立地址不能静默继承不匹配的密钥，需专属 Key 或明确 `reuse_codex_key:true` 并重新确认。配置文件不要提交 Git。地址变化执行手动 `bind`，仅换密钥无需重装。
+
+- GPT Images `/v1/images/generations`、`/v1/images/edits`（默认 GPT）。Gemini `/v1beta/models/{id}:generateContent`（默认 Gemini）。兼容网关可选 `gemini-v1` 或 `openai`，显式实验协议 `gemini-interactions`、`openai-responses` 需本地配置。
+- 新 `gpt-image-*` 与 Gemini 图像类 ID 自动识别；任意中转别名可注册 `registry/user-models.json` 或显式指定 `--family/--protocol`。模型列表不是能力认证，未知高级参数应提前注册已验证能力。
+- `doctor` 和 `plan` 不联网；`models` 只在用户要求时查询模型列表。请求失败不会自动换接口或模型。
+
+详细：[`configuration.md`](skill/lchuang-image-api/references/configuration.md)、[`usage.md`](skill/lchuang-image-api/references/usage.md)、[`guide.md`](skill/lchuang-image-api/workflows/guide.md)。
+
+## 专业生产流程
+
+一次 `run --n N` 或 `batch --plan FILE`（参考 [`examples/batch.json`](examples/batch.json)，图片文件需自己提供）最多创建100个串行单图任务。共享产品参考图复制到任务快照并校验哈希，发请求前检查路径、容量和参数，持久化状态。网络中断不自动重试已发送的请求；`recover` 处理已收到的响应，`resume` 仅执行尚未发送的任务。`retry` 必须人工确认并另建任务，先核对扣费。保留原始图片、最终图片、真实尺寸/透明度/哈希/重复提示、`manifest.json`、`report.json` 和缩略对照图（最多36张）。视觉一致性、文案、产品结构仍需实际查看或人工复核，不冒充 OCR/视觉自动认证。
+
+PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素，默认 pad 不裁切、不放大。若需要放大，先保存原图并提示，用户授权才使用 `recover --job DIR --allow-upscale`，从已保存响应恢复，无需重新生图。原生分辨率档位与本地处理像素必须分开报告。当前 WebP/GIF/SVG、异步任务查询、模型新协议、自动产品合成/OCR、并发批量尚不属于稳定功能。
+
+## 开发与发布
+
+开发环境 Go 1.23+；核心无第三方 Go 模块。`go test ./...`、`go vet ./...`、`python scripts/package.py --arch amd64`，ARM64 改 `--arch arm64`。Python 仅用于开发打包，用户不需要。Linux/macOS 可构建 CLI 但未提供桌面安装包。Windows CI 和发布工作流已准备，实际运行结果以 GitHub Actions 为准。GitHub Release workflow 在 main 首次提交新候选版本或推送版本标签后构建 Windows ZIP 与 SHA-256，并标记 prerelease；现有同名 Release 不覆盖。发布前应运行真实 GPT/Gemini 单图、编辑、至少30张连续任务、Windows 10/11 安装升级验收。
+
+维护者：本仓库日常开发使用分支和 Pull Request，合并 main 前查看 CI。发布新候选版时更新 `skill/lchuang-image-api/VERSION`，在 main 触发发布工作流；不要覆盖已有 Release。另有 `scripts/publish-github.ps1` 供将源码发布到自己的新仓库（详见 PUBLISH_GITHUB.md）。公开前检查 MIT 许可及源码，不包含本机配置、密钥、图片或日志。不会自动下载安装未知代码。回滚/卸载使用发布包 `rollback.ps1`（先关闭 Codex）。
+
+License: MIT. Go runtime notice in GO-LICENSE.txt. Security limitations: [SECURITY.md](SECURITY.md). Test scope: [TEST_REPORT.md](TEST_REPORT.md).

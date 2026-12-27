@@ -1,0 +1,395 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type repeatFlag []string
+
+func (r *repeatFlag) String() string     { return strings.Join(*r, ",") }
+func (r *repeatFlag) Set(v string) error { *r = append(*r, v); return nil }
+func printJSON(v any)                    { enc := json.NewEncoder(os.Stdout); enc.SetIndent("", "  "); _ = enc.Encode(v) }
+func skillRoot() string {
+	e, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	return filepath.Dir(filepath.Dir(e))
+}
+func confirm(word string) bool {
+	fmt.Fprint(os.Stderr, "Type "+word+" to confirm: ")
+	v, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimSpace(v) == word
+}
+func usage() {
+	fmt.Fprintln(os.Stderr, `lchuang-image-api 3.0.0-rc.1
+Commands: doctor, bind, plan, run, batch, resume, recover, status, retry, unlock, models, version
+Every command accepts --skill-dir PATH (otherwise parent of bin directory).
+Install/bind is a human-only action. plan/doctor never send network requests.
+run --prompt TEXT [--model ID] [--ratio 16:9] [--resolution 2K] [--size 1920x1080]
+    [--image FILE repeated] [--mask FILE] [--n COUNT] [--out-dir DIR]
+    [--workflow product-detail] [--format png|jpeg] [--resize pad|crop|stretch|native]
+    [--allow-upscale] [--protocol openai|gemini|gemini-v1|gemini-interactions|openai-responses]
+batch --plan FILE [--out-dir DIR]
+resume --job DIR [--continue-pending]; recover --job DIR (no paid POST)
+retry --job DIR --task TASK-ID (explicit human approval, creates NEW job)
+Use --help after a command for all flags.`)
+}
+func addSpec(f *flag.FlagSet, s *Spec, imgs *repeatFlag, promptFile *string, n *int, out *string) {
+	f.StringVar(&s.Name, "name", "", "output task slug")
+	f.StringVar(&s.Model, "model", "", "exact image model ID")
+	f.StringVar(&s.Family, "family", "", "openai or gemini for custom aliases")
+	f.StringVar(&s.Protocol, "protocol", "", "explicit compatible protocol")
+	f.StringVar(&s.Prompt, "prompt", "", "image prompt")
+	f.StringVar(promptFile, "prompt-file", "", "UTF-8 prompt file")
+	f.Var(imgs, "image", "reference image (repeatable)")
+	f.StringVar(&s.Mask, "mask", "", "PNG edit mask")
+	f.StringVar(&s.Ratio, "ratio", "", "aspect ratio")
+	f.StringVar(&s.Resolution, "resolution", "", "native resolution tier 1K/2K/4K/8K")
+	f.StringVar(&s.Size, "size", "", "exact final pixels or auto")
+	f.StringVar(&s.Quality, "quality", "", "model quality (verified capabilities)")
+	f.StringVar(&s.Background, "background", "", "transparent/opaque/auto")
+	f.StringVar(&s.Format, "format", "", "png or jpeg (local verified encoding)")
+	f.StringVar(&s.Resize, "resize", "", "pad/crop/native/stretch")
+	f.BoolVar(&s.AllowUpscale, "allow-upscale", false, "allow local upscale, reported separately")
+	f.StringVar(&s.Workflow, "workflow", "", "professional visual workflow")
+	f.StringVar(&s.Preserve, "preserve", "", "protected edit elements")
+	f.StringVar(&s.Negative, "negative", "", "elements to avoid")
+	f.BoolVar(&s.NoOptimize, "no-optimize", false, "do not change literal prompt")
+	f.IntVar(n, "n", 1, "serial independent requests, 1..100")
+	f.StringVar(out, "out-dir", "", "parent output directory")
+}
+func main() {
+	if e := execute(os.Args[1:]); e != nil {
+		fmt.Fprintln(os.Stderr, "ERROR:", e)
+		os.Exit(1)
+	}
+}
+func execute(args []string) error {
+	if len(args) == 0 {
+		usage()
+		return nil
+	}
+	cmd := args[0]
+	if cmd == "version" || cmd == "--version" {
+		fmt.Println(version)
+		return nil
+	}
+	if cmd == "help" || cmd == "--help" {
+		usage()
+		return nil
+	}
+	f := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	root := f.String("skill-dir", skillRoot(), "actual installed skill directory")
+	var spec Spec
+	var imgs repeatFlag
+	var promptFile, out, planFile, job, task, configPath, authPath, provider, family string
+	var n int
+	var yes, unapproved, cont, recoverUpscale bool
+	switch cmd {
+	case "bind":
+		f.StringVar(&configPath, "config", "", "Codex config.toml path or directory")
+		f.StringVar(&authPath, "auth", "", "Codex auth.json path")
+		f.StringVar(&provider, "image-provider", "", "explicit configured provider; empty follows active configuration")
+		f.BoolVar(&yes, "yes", false, "explicit human approval of displayed gateway(s), for scripted installation only")
+	case "doctor":
+		f.BoolVar(&unapproved, "unapproved", false, "show candidate gateways without approving")
+	case "plan", "run":
+		addSpec(f, &spec, &imgs, &promptFile, &n, &out)
+	case "batch":
+		f.StringVar(&planFile, "plan", "", "batch JSON path")
+		f.StringVar(&out, "out-dir", "", "parent output directory")
+	case "resume", "recover", "status", "unlock":
+		f.StringVar(&job, "job", "", "job directory")
+		if cmd == "recover" {
+			f.BoolVar(&recoverUpscale, "allow-upscale", false, "allow local upscale of saved original, never sends paid request")
+		}
+		if cmd == "resume" {
+			f.BoolVar(&cont, "continue-pending", false, "continue unsent tasks after previous uncertain/failed item; never resends it")
+		}
+	case "retry":
+		f.StringVar(&job, "job", "", "job directory")
+		f.StringVar(&task, "task", "", "task ID")
+		f.StringVar(&out, "out-dir", "", "new job parent directory")
+	case "models":
+		f.StringVar(&family, "family", "openai", "gateway family for read-only model discovery")
+	default:
+		usage()
+		return errors.New("unknown command")
+	}
+	if e := f.Parse(args[1:]); e != nil {
+		if errors.Is(e, flag.ErrHelp) {
+			return nil
+		}
+		return e
+	}
+	if f.NArg() != 0 {
+		return errors.New("unexpected positional arguments")
+	}
+	*root, _ = filepath.Abs(*root)
+	if has([]string{"status", "recover", "unlock"}, cmd) {
+		if job == "" {
+			return errors.New("--job required")
+		}
+		job, _ = filepath.Abs(job)
+		m, e := loadJob(job)
+		if e != nil {
+			return e
+		}
+		if cmd == "unlock" {
+			if !confirm("UNLOCK") {
+				return errors.New("not confirmed; ensure previous process is stopped first")
+			}
+			return os.RemoveAll(filepath.Join(job, ".job-lock"))
+		}
+		if cmd == "status" {
+			unlock, e := lockJob(job)
+			if e != nil {
+				return e
+			}
+			defer unlock()
+			rep, e := reportJob(job, m)
+			if e == nil {
+				printJSON(rep)
+			}
+			return e
+		}
+		c, e := loadLocal(*root)
+		if e != nil {
+			return e
+		}
+		rep, e := runJob(*root, job, Binding{}, c, nil, true, false, recoverUpscale)
+		printJSON(rep)
+		return e
+	}
+	b, e := loadBinding(*root)
+	if e != nil {
+		return e
+	}
+	c, e := loadLocal(*root)
+	if e != nil {
+		return e
+	}
+	if cmd == "bind" {
+		if configPath != "" {
+			if st, e := os.Stat(configPath); e == nil && st.IsDir() {
+				configPath = filepath.Join(configPath, "config.toml")
+			}
+			b.ConfigPath, _ = filepath.Abs(configPath)
+			b.AuthPath = filepath.Join(filepath.Dir(b.ConfigPath), "auth.json")
+		}
+		if authPath != "" {
+			b.AuthPath, _ = filepath.Abs(authPath)
+		}
+		b.Provider = provider
+		b.Approved = map[string]string{}
+		eps, e := endpoints(b, c, false)
+		if e != nil {
+			return e
+		}
+		printJSON(eps)
+		fmt.Fprintln(os.Stderr, "No network requests. Approve these EXACT gateway URLs and credential sources only if you trust them.")
+		if !yes && !confirm("YES") {
+			return errors.New("gateway approval cancelled")
+		}
+		for _, ep := range eps {
+			b.Approved[ep.Family] = ep.URL
+		}
+		if e = writeJSON(filepath.Join(*root, "config-paths.json"), b); e != nil {
+			return e
+		}
+		fmt.Println("BIND: PASS")
+		return nil
+	}
+	if cmd == "doctor" {
+		eps, e := endpoints(b, c, !unapproved)
+		if e != nil {
+			return e
+		}
+		if _, e = loadRegistry(*root); e != nil {
+			return e
+		}
+		printJSON(map[string]any{"version": version, "gateways": eps, "config_path": b.ConfigPath, "network_request": false, "status": "PASS"})
+		return nil
+	}
+	if cmd == "models" {
+		if family != "openai" && family != "gemini" {
+			return errors.New("invalid model family")
+		}
+		ep, e := resolveEndpoint(b, c, family, true)
+		if e != nil {
+			return e
+		}
+		return listModels(ep)
+	}
+	r, e := loadRegistry(*root)
+	if e != nil {
+		return e
+	}
+	if cmd == "resume" {
+		if job == "" {
+			return errors.New("--job required")
+		}
+		job, _ = filepath.Abs(job)
+		rep, e := runJob(*root, job, b, c, r, false, cont)
+		printJSON(rep)
+		return e
+	}
+	var specs []Spec
+	switch cmd {
+	case "retry":
+		if job == "" || task == "" {
+			return errors.New("--job and --task required")
+		}
+		job, _ = filepath.Abs(job)
+		m, e := loadJob(job)
+		if e != nil {
+			return e
+		}
+		unlock, e := lockJob(job)
+		if e != nil {
+			return e
+		}
+		defer unlock()
+		for _, t := range m.Tasks {
+			if t.ID == task {
+				s, e := taskSpec(job, t)
+				if e != nil {
+					return e
+				}
+				specs = []Spec{s}
+				break
+			}
+		}
+		if len(specs) == 0 {
+			return errors.New("task ID not found")
+		}
+		fmt.Fprintln(os.Stderr, "This creates a new paid request. The original may already have been billed.")
+		if !confirm("RETRY") {
+			return errors.New("retry cancelled")
+		}
+	case "batch":
+		if planFile == "" {
+			return errors.New("--plan required")
+		}
+		specs, e = readBatch(planFile)
+		if e != nil {
+			return e
+		}
+	case "run", "plan":
+		if promptFile != "" {
+			if spec.Prompt != "" {
+				return errors.New("choose --prompt or --prompt-file")
+			}
+			raw, e := readLimited(promptFile, 64000)
+			if e != nil {
+				return e
+			}
+			spec.Prompt = strings.TrimPrefix(string(raw), "\ufeff")
+		}
+		spec.Images = imgs
+		if n < 1 || n > maxTasks {
+			return errors.New("--n must be 1..100")
+		}
+		if cmd == "plan" {
+			p, e := makePlan(*root, b, c, r, spec, true)
+			if e != nil {
+				return e
+			}
+			printJSON(map[string]any{"plan": p, "planned_requests": n, "network_request": false})
+			return nil
+		}
+		for i := 0; i < n; i++ {
+			s := spec
+			if s.Name == "" {
+				s.Name = fmt.Sprintf("image-%02d", i+1)
+			} else if n > 1 {
+				s.Name = fmt.Sprintf("%s-%02d", s.Name, i+1)
+			}
+			specs = append(specs, s)
+		}
+	}
+	dir, _, e := createJob(*root, out, b, c, r, specs)
+	if e != nil {
+		return e
+	}
+	fmt.Fprintln(os.Stderr, "JOB_DIR:", dir)
+	rep, e := runJob(*root, dir, b, c, r, false, false)
+	printJSON(rep)
+	return e
+}
+func endpoints(b Binding, c LocalConfig, approved bool) ([]Endpoint, error) {
+	var a []Endpoint
+	for _, f := range []string{"openai", "gemini"} {
+		if mergeGateway(c.Gateway, c.Providers[f]).Disabled {
+			continue
+		}
+		ep, e := resolveEndpoint(b, c, f, approved)
+		if e != nil {
+			return nil, fmt.Errorf("%s: %w", f, e)
+		}
+		a = append(a, ep)
+	}
+	if len(a) == 0 {
+		return nil, errors.New("both model families disabled")
+	}
+	return a, nil
+}
+func listModels(ep Endpoint) error {
+	base := strings.TrimSuffix(strings.TrimSuffix(ep.URL, "/v1beta"), "/v1")
+	path := "/v1/models"
+	if ep.Family == "gemini" && ep.Protocol != "openai" && ep.Protocol != "openai-responses" {
+		path = "/v1beta/models"
+	}
+	req, e := http.NewRequest("GET", base+path, nil)
+	if e != nil {
+		return errors.New("model list request invalid")
+	}
+	if ep.Header == "x-goog-api-key" {
+		req.Header.Set("x-goog-api-key", ep.Key)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+ep.Key)
+	}
+	cl := apiClient(30)
+	defer cl.CloseIdleConnections()
+	res, e := cl.Do(req)
+	if e != nil {
+		return errors.New("model discovery unavailable")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return errors.New(httpHint(res.StatusCode))
+	}
+	raw, e := io.ReadAll(io.LimitReader(res.Body, maxConfig+1))
+	if e != nil || len(raw) > maxConfig {
+		return errors.New("model list exceeds cap")
+	}
+	var m map[string]any
+	if e = json.Unmarshal(raw, &m); e != nil {
+		return errors.New("invalid model list")
+	}
+	var ids []string
+	for _, v := range array(m["data"]) {
+		id := str(object(v)["id"])
+		if modelPattern.MatchString(id) && !strings.Contains(id, ep.Key) {
+			ids = append(ids, id)
+		}
+	}
+	for _, v := range array(m["models"]) {
+		id := strings.TrimPrefix(str(object(v)["name"]), "models/")
+		if modelPattern.MatchString(id) && !strings.Contains(id, ep.Key) {
+			ids = append(ids, id)
+		}
+	}
+	printJSON(map[string]any{"models": ids, "note": "Availability only; does not prove image or parameter support. No image request sent."})
+	return nil
+}

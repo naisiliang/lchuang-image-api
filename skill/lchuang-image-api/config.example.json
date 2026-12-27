@@ -1,0 +1,33 @@
+{
+  "gateway": {
+    "base_url": "",
+    "api_key": "",
+    "api_key_env": "",
+    "protocol": "auto",
+    "reuse_codex_key": false
+  },
+  "providers": {
+    "openai": {
+      "base_url": "",
+      "api_key_env": "",
+      "protocol": ""
+    },
+    "gemini": {
+      "base_url": "",
+      "api_key_env": "",
+      "protocol": "",
+      "auth_header": ""
+    }
+  },
+  "defaults": {
+    "model": "gpt-image-2",
+    "output_dir": "outputs/lchuang-images",
+    "format": "png",
+    "resize": "pad",
+    "timeout_seconds": 300
+  },
+  "security": {
+    "allow_http_loopback": false,
+    "allow_url_response": false
+  }
+}

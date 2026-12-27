@@ -1,0 +1,784 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type BatchFile struct {
+	Defaults     Spec     `json:"defaults,omitempty"`
+	SharedImages []string `json:"shared_images,omitempty"`
+	Tasks        []Spec   `json:"tasks"`
+}
+type Task struct {
+	ID   string      `json:"id"`
+	Spec Spec        `json:"spec"`
+	Plan RequestPlan `json:"plan"`
+}
+type Manifest struct {
+	Version string `json:"version"`
+	JobID   string `json:"job_id"`
+	Created string `json:"created"`
+	Tasks   []Task `json:"tasks"`
+}
+type State struct {
+	Status     string     `json:"status"`
+	Updated    string     `json:"updated"`
+	HTTPStatus int        `json:"http_status,omitempty"`
+	RequestID  string     `json:"request_id,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	Artifacts  []Artifact `json:"artifacts,omitempty"`
+}
+type JobReport struct {
+	Job          string       `json:"job"`
+	Total        int          `json:"total"`
+	Completed    int          `json:"completed"`
+	NeedsReview  int          `json:"needs_review"`
+	Tasks        []TaskReport `json:"tasks"`
+	ContactSheet string       `json:"contact_sheet,omitempty"`
+}
+type TaskReport struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Model    string `json:"model"`
+	Protocol string `json:"protocol"`
+	State    State  `json:"state"`
+}
+
+var safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$`)
+
+func timeNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+func randomID() string {
+	var b [8]byte
+	if _, e := rand.Read(b[:]); e != nil {
+		panic("system randomness unavailable")
+	}
+	return hex.EncodeToString(b[:])
+}
+func statePath(dir, id string) string { return filepath.Join(dir, id, "state.json") }
+func rawPath(dir, id string) string   { return filepath.Join(dir, id, "response.json") }
+func putState(dir, id string, s State) error {
+	s.Updated = timeNow()
+	return writeJSON(statePath(dir, id), s)
+}
+func readState(dir, id string) (State, error) {
+	var s State
+	b, e := readLimited(statePath(dir, id), maxConfig)
+	if e != nil {
+		return s, e
+	}
+	e = strictJSON(b, &s)
+	return s, e
+}
+func lockJob(dir string) (func(), error) {
+	p := filepath.Join(dir, ".job-lock")
+	if e := os.Mkdir(p, 0700); e != nil {
+		return nil, errors.New("job locked; do not start a second process; unlock manually only after original process has stopped")
+	}
+	_ = writeJSON(filepath.Join(p, "owner.json"), map[string]any{"pid": os.Getpid(), "created": timeNow()})
+	return func() { _ = os.RemoveAll(p) }, nil
+}
+func checkDisk(dir string, need uint64) error {
+	free, e := availableBytes(dir)
+	if e != nil {
+		return errors.New("cannot verify free space on output filesystem")
+	}
+	if free < need {
+		return fmt.Errorf("not enough free space: need at least %d MiB before request", need>>20)
+	}
+	return nil
+}
+func writeProbe(dir string) error {
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return errors.New("output directory cannot be created")
+	}
+	f, e := os.CreateTemp(dir, ".write-test-")
+	if e != nil {
+		return errors.New("output directory is not writable")
+	}
+	n := f.Name()
+	_, e = f.Write([]byte("test"))
+	if e == nil {
+		e = f.Sync()
+	}
+	f.Close()
+	os.Remove(n)
+	if e != nil {
+		return errors.New("output write test failed")
+	}
+	return nil
+}
+func readBatch(path string) ([]Spec, error) {
+	b, e := readLimited(path, 8<<20)
+	if e != nil {
+		return nil, e
+	}
+	var bf BatchFile
+	if e = strictJSON(b, &bf); e != nil {
+		return nil, errors.New("invalid batch JSON; see examples/batch.json")
+	}
+	if len(bf.Tasks) < 1 || len(bf.Tasks) > maxTasks {
+		return nil, errors.New("batch must contain 1..100 tasks")
+	}
+	base, _ := filepath.Abs(filepath.Dir(path))
+	abs := func(p string) string {
+		if p == "" || filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(base, p)
+	}
+	out := []Spec{}
+	for i, t := range bf.Tasks {
+		d, _ := json.Marshal(bf.Defaults)
+		a, _ := json.Marshal(t)
+		var m map[string]json.RawMessage
+		var z map[string]json.RawMessage
+		_ = json.Unmarshal(d, &m)
+		_ = json.Unmarshal(a, &z)
+		for k, v := range z {
+			m[k] = v
+		}
+		merged, _ := json.Marshal(m)
+		var s Spec
+		_ = json.Unmarshal(merged, &s)
+		s.Images = append(append([]string{}, bf.SharedImages...), s.Images...)
+		for j, p := range s.Images {
+			s.Images[j] = abs(p)
+		}
+		s.Mask = abs(s.Mask)
+		if s.Name == "" {
+			s.Name = fmt.Sprintf("panel-%02d", i+1)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+func snapshot(dir, p string) (string, error) {
+	b, e := readLimited(p, maxInputImage)
+	if e != nil {
+		return "", errors.New("cannot read reference input")
+	}
+	im, e := inspectImage(b)
+	if e != nil {
+		return "", e
+	}
+	ext := im.Format
+	if ext == "jpeg" {
+		ext = "jpg"
+	}
+	rel := filepath.Join("inputs", digest(b)+"."+ext)
+	dst := filepath.Join(dir, rel)
+	if _, e = os.Stat(dst); os.IsNotExist(e) {
+		if e = writeAtomic(dst, b); e != nil {
+			return "", e
+		}
+	} else if e != nil {
+		return "", e
+	}
+	return dst, nil
+}
+func relativeInputs(dir string, s Spec) (Spec, error) {
+	for i, p := range s.Images {
+		rel, e := filepath.Rel(dir, p)
+		if e != nil || !strings.HasPrefix(filepath.ToSlash(rel), "inputs/") {
+			return s, errors.New("reference snapshot path invalid")
+		}
+		s.Images[i] = filepath.ToSlash(rel)
+	}
+	if s.Mask != "" {
+		rel, e := filepath.Rel(dir, s.Mask)
+		if e != nil || !strings.HasPrefix(filepath.ToSlash(rel), "inputs/") {
+			return s, errors.New("mask snapshot path invalid")
+		}
+		s.Mask = filepath.ToSlash(rel)
+	}
+	return s, nil
+}
+func taskSpec(dir string, t Task) (Spec, error) {
+	s := t.Spec
+	s.Images = append([]string{}, s.Images...)
+	resolve := func(p string) (string, error) {
+		if !strings.HasPrefix(p, "inputs/") || strings.Contains(p, "..") || strings.Count(p, "/") != 1 || strings.Contains(p, "\\") {
+			return "", errors.New("invalid snapshot path")
+		}
+		f := filepath.Join(dir, filepath.FromSlash(p))
+		raw, e := readLimited(f, maxInputImage)
+		if e != nil {
+			return "", errors.New("reference snapshot missing")
+		}
+		if !strings.HasPrefix(filepath.Base(f), digest(raw)+".") {
+			return "", errors.New("reference snapshot hash mismatch")
+		}
+		return f, nil
+	}
+	for i, p := range s.Images {
+		q, e := resolve(p)
+		if e != nil {
+			return s, e
+		}
+		s.Images[i] = q
+	}
+	if s.Mask != "" {
+		q, e := resolve(s.Mask)
+		if e != nil {
+			return s, e
+		}
+		s.Mask = q
+	}
+	return s, nil
+}
+func createJob(root, output string, b Binding, c LocalConfig, r Registry, specs []Spec) (string, Manifest, error) {
+	var m Manifest
+	if len(specs) < 1 || len(specs) > maxTasks {
+		return "", m, errors.New("job must contain 1..100 tasks")
+	}
+	if output == "" {
+		output = c.Defaults.OutputDir
+	}
+	if output == "" {
+		output = filepath.Join("outputs", "lchuang-images")
+	}
+	output, e := filepath.Abs(output)
+	if e != nil {
+		return "", m, e
+	}
+	if e = writeProbe(output); e != nil {
+		return "", m, e
+	}
+	if e = checkDisk(output, uint64((256+16*len(specs))<<20)); e != nil {
+		return "", m, e
+	}
+	id := time.Now().Format("20060102-150405") + "-" + randomID()
+	dir := filepath.Join(output, id)
+	if e = os.Mkdir(dir, 0700); e != nil {
+		return "", m, e
+	}
+	m = Manifest{Version: version, JobID: id, Created: timeNow()}
+	complete := false
+	defer func() {
+		if !complete {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	for i, s := range specs {
+		s = defaults(s, c)
+		s.Images = append([]string{}, s.Images...)
+		if s.Name == "" {
+			s.Name = fmt.Sprintf("image-%02d", i+1)
+		}
+		if !safeName.MatchString(s.Name) {
+			return "", m, errors.New("task names must contain only ASCII letters, digits, hyphen or underscore")
+		}
+		for j, p := range s.Images {
+			q, e := snapshot(dir, p)
+			if e != nil {
+				return "", m, e
+			}
+			s.Images[j] = q
+		}
+		if s.Mask != "" {
+			q, e := snapshot(dir, s.Mask)
+			if e != nil {
+				return "", m, e
+			}
+			s.Mask = q
+		}
+		p, e := makePlan(root, b, c, r, s, true)
+		if e != nil {
+			return "", m, fmt.Errorf("task %d preflight: %w", i+1, e)
+		}
+		s = p.Spec
+		s.Protocol = p.Protocol
+		s.Family = p.Family
+		s, e = relativeInputs(dir, s)
+		if e != nil {
+			return "", m, e
+		}
+		p.Body = nil
+		p.Spec = Spec{}
+		p.Endpoint = Endpoint{}
+		tid := fmt.Sprintf("%03d-%s", i+1, s.Name)
+		m.Tasks = append(m.Tasks, Task{tid, s, p})
+		if e = writeProbe(filepath.Join(dir, tid)); e != nil {
+			return "", m, e
+		}
+		if e = putState(dir, tid, State{Status: "pending"}); e != nil {
+			return "", m, e
+		}
+	}
+	if e = writeJSON(filepath.Join(dir, "manifest.json"), m); e != nil {
+		return "", m, e
+	}
+	complete = true
+	return dir, m, nil
+}
+func loadJob(dir string) (Manifest, error) {
+	var m Manifest
+	b, e := readLimited(filepath.Join(dir, "manifest.json"), 16<<20)
+	if e != nil {
+		return m, e
+	}
+	if e = strictJSON(b, &m); e != nil {
+		return m, errors.New("invalid job manifest")
+	}
+	if m.Version != version || len(m.Tasks) < 1 || len(m.Tasks) > maxTasks {
+		return m, errors.New("unsupported job version or task count")
+	}
+	for i, t := range m.Tasks {
+		if !safeName.MatchString(t.Spec.Name) || t.ID != fmt.Sprintf("%03d-%s", i+1, t.Spec.Name) {
+			return m, errors.New("invalid job task ID")
+		}
+	}
+	return m, nil
+}
+func apiClient(timeout int) *http.Client {
+	if timeout == 0 {
+		timeout = 300
+	}
+	tr := &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true, DisableCompression: true, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: time.Duration(timeout) * time.Second}
+	return &http.Client{Timeout: time.Duration(timeout) * time.Second, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+var safeRequestID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,200}$`)
+
+func receive(dir, id string, p RequestPlan, timeout int) error {
+	if e := checkDisk(filepath.Join(dir, id), 256<<20); e != nil {
+		return e
+	}
+	if e := writeProbe(filepath.Join(dir, id)); e != nil {
+		return e
+	}
+	if _, e := os.Stat(rawPath(dir, id)); !os.IsNotExist(e) {
+		return errors.New("raw response already exists; recover instead of resending")
+	}
+	req, e := http.NewRequest("POST", p.URL, bytes.NewReader(p.Body))
+	if e != nil {
+		return errors.New("request construction failed")
+	}
+	req.Header.Set("Content-Type", p.ContentType)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "lchuang-image-api/"+version)
+	if p.Endpoint.Header == "x-goog-api-key" {
+		req.Header.Set("x-goog-api-key", p.Endpoint.Key)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+p.Endpoint.Key)
+	}
+	if p.Protocol == "gemini-interactions" {
+		req.Header.Set("Api-Revision", p.Endpoint.Revision)
+	}
+	if e = putState(dir, id, State{Status: "in_flight"}); e != nil {
+		return errors.New("cannot journal request before sending")
+	}
+	cl := apiClient(timeout)
+	defer cl.CloseIdleConnections()
+	res, e := cl.Do(req)
+	if e != nil {
+		_ = putState(dir, id, State{Status: "unknown", Error: "network failed or timed out; billing/result unknown; no retry"})
+		return errors.New("request outcome unknown; no automatic retry")
+	}
+	defer res.Body.Close()
+	rid := res.Header.Get("x-request-id")
+	if !safeRequestID.MatchString(rid) || strings.Contains(rid, p.Endpoint.Key) {
+		rid = ""
+	}
+	state := State{Status: "unknown", HTTPStatus: res.StatusCode, RequestID: rid}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		state.Status = "http_error"
+		state.Error = httpHint(res.StatusCode)
+		_ = putState(dir, id, state)
+		return errors.New(state.Error)
+	}
+	if res.ContentLength > maxResponse {
+		state.Error = "response declared above 128 MiB; outcome may have been billed"
+		_ = putState(dir, id, state)
+		return errors.New(state.Error)
+	}
+	file, e := os.CreateTemp(filepath.Join(dir, id), ".response-part-")
+	if e != nil {
+		state.Error = "response storage failed; request may have been billed"
+		_ = putState(dir, id, state)
+		return errors.New(state.Error)
+	}
+	tmp := file.Name()
+	defer os.Remove(tmp)
+	n, e := io.Copy(file, io.LimitReader(res.Body, maxResponse+1))
+	if e == nil && n <= maxResponse {
+		e = file.Sync()
+	}
+	ce := file.Close()
+	if e == nil {
+		e = ce
+	}
+	if e != nil || n > maxResponse {
+		state.Error = "response interrupted or exceeded cap; no retry"
+		_ = putState(dir, id, state)
+		return errors.New(state.Error)
+	}
+	if e = os.Rename(tmp, rawPath(dir, id)); e != nil {
+		state.Error = "cannot commit response to disk; no retry"
+		_ = putState(dir, id, state)
+		return errors.New(state.Error)
+	}
+	state.Status = "received"
+	return putState(dir, id, state)
+}
+func httpHint(code int) string {
+	msg := map[int]string{400: "verify model capability, protocol and parameters", 401: "verify configured API key", 402: "verify gateway balance", 403: "verify model/channel permission", 404: "verify exact model mapping and route", 413: "reduce reference image size", 429: "rate limited; stop batch and inspect Retry-After", 500: "gateway error; inspect gateway request records", 502: "gateway upstream error", 503: "gateway unavailable"}[code]
+	if msg == "" {
+		msg = "inspect gateway status"
+	}
+	return fmt.Sprintf("HTTP %d: %s; no automatic resend", code, msg)
+}
+func saveNoOverwriteOrSame(path string, b []byte) error {
+	if old, e := readLimited(path, maxOutputImage); e == nil {
+		if digest(old) == digest(b) {
+			return nil
+		}
+		return errors.New("existing output differs; refusing overwrite")
+	} else if !os.IsNotExist(e) {
+		return errors.New("cannot inspect existing output")
+	}
+	// Write a complete temp file first and publish with a no-replace hard link.
+	f, e := os.CreateTemp(filepath.Dir(path), ".image-part-")
+	if e != nil {
+		return e
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, e = f.Write(b); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	if e = os.Link(tmp, path); e == nil {
+		return nil
+	}
+	if old, e := readLimited(path, maxOutputImage); e == nil {
+		if digest(old) == digest(b) {
+			return nil
+		}
+		return errors.New("existing output differs; refusing overwrite")
+	}
+	// Filesystems without hard links: exclusively create, never replace.
+	f, e = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if e != nil {
+		return e
+	}
+	if _, e = f.Write(b); e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e == nil {
+		e = ce
+	}
+	if e != nil {
+		_ = os.Remove(path)
+	}
+	return e
+}
+func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
+	raw, e := readLimited(rawPath(dir, t.ID), maxResponse)
+	if e != nil {
+		return s, errors.New("complete raw response not available")
+	}
+	sources, e := imageSources(raw, t.Plan.Protocol)
+	if e != nil {
+		s.Status = "needs_review"
+		s.Error = e.Error()
+		_ = putState(dir, t.ID, s)
+		return s, e
+	}
+	s.Artifacts = nil
+	s.Status = "completed"
+	s.Error = ""
+	for i, src := range sources {
+		nativeBase := filepath.Join(dir, t.ID, fmt.Sprintf("native-%02d", i+1))
+		var data []byte
+		for _, ext := range []string{"png", "jpg"} {
+			if d, e := readLimited(nativeBase+"."+ext, maxOutputImage); e == nil {
+				data = d
+				break
+			}
+		}
+		if data == nil {
+			data, e = sourceBytes(src, c.Security.AllowURLResponse)
+		} else {
+			e = nil
+		}
+		if e != nil {
+			s.Status = "needs_review"
+			s.Error = e.Error()
+			break
+		}
+		in, e := inspectImage(data)
+		if e != nil {
+			s.Status = "needs_review"
+			s.Error = e.Error()
+			break
+		}
+		ext := in.Format
+		if ext == "jpeg" {
+			ext = "jpg"
+		}
+		if e = saveNoOverwriteOrSame(nativeBase+"."+ext, data); e != nil {
+			s.Status = "needs_review"
+			s.Error = "native image storage failed"
+			break
+		}
+		out, a, e := processImage(in, t.Spec, t.Plan)
+		if e != nil {
+			s.Status = "needs_review"
+			s.Error = e.Error()
+			a = Artifact{File: filepath.ToSlash(filepath.Join(t.ID, fmt.Sprintf("native-%02d.%s", i+1, ext))), Format: in.Format, Width: in.Width, Height: in.Height, NativeWidth: in.Width, NativeHeight: in.Height, SHA256: digest(data), Bytes: len(data), Warnings: []string{"Original retained; requested final processing not completed."}}
+			s.Artifacts = append(s.Artifacts, a)
+			continue
+		}
+		name := imageName(i+1, a.Format)
+		if e = saveNoOverwriteOrSame(filepath.Join(dir, t.ID, name), out); e != nil {
+			s.Status = "needs_review"
+			s.Error = "final image storage failed"
+			break
+		}
+		a.File = filepath.ToSlash(filepath.Join(t.ID, name))
+		if (t.Spec.Background == "transparent" && !a.HasTransparency) || (t.Spec.Background == "opaque" && a.HasTransparency) {
+			s.Status = "needs_review"
+		}
+		if r, _, _ := ratioNum(t.Plan.Ratio); r > 0 && absRatio(a.Width, a.Height, r) > .025 {
+			s.Status = "needs_review"
+		}
+		s.Artifacts = append(s.Artifacts, a)
+	}
+	if len(sources) > 1 {
+		for i := range s.Artifacts {
+			s.Artifacts[i].Warnings = append(s.Artifacts[i].Warnings, "Gateway returned multiple images from a single-image request.")
+		}
+	}
+	if e = putState(dir, t.ID, s); e != nil {
+		return s, e
+	}
+	if s.Status != "completed" {
+		return s, errors.New("image requires review; raw response preserved")
+	}
+	return s, nil
+}
+func absRatio(w, h int, r float64) float64 {
+	v := float64(w)/float64(h)/r - 1
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+func planMatches(a, b RequestPlan) bool {
+	return a.Model == b.Model && a.Family == b.Family && a.Protocol == b.Protocol && a.URL == b.URL && a.NativeSize == b.NativeSize && a.TargetWidth == b.TargetWidth && a.TargetHeight == b.TargetHeight && a.Ratio == b.Ratio && a.Tier == b.Tier
+}
+func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly, continuePending bool, recoverUpscale ...bool) (JobReport, error) {
+	m, e := loadJob(dir)
+	if e != nil {
+		return JobReport{}, e
+	}
+	unlock, e := lockJob(dir)
+	if e != nil {
+		return JobReport{}, e
+	}
+	defer unlock()
+	blocked := false
+	var stop error
+	for _, t := range m.Tasks {
+		if recoverOnly && len(recoverUpscale) > 0 && recoverUpscale[0] {
+			t.Spec.AllowUpscale = true
+		}
+		s, e := readState(dir, t.ID)
+		if e != nil {
+			stop = errors.New("cannot read task state; stop before sending")
+			break
+		}
+		if s.Status == "completed" {
+			valid := len(s.Artifacts) > 0
+			for _, a := range s.Artifacts {
+				if !strings.HasPrefix(a.File, t.ID+"/") || strings.Contains(a.File, "..") || strings.Contains(a.File, "\\") {
+					valid = false
+					break
+				}
+				bb, e := readLimited(filepath.Join(dir, filepath.FromSlash(a.File)), maxOutputImage)
+				if e != nil || digest(bb) != a.SHA256 {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				continue
+			}
+		}
+		if _, e := os.Stat(rawPath(dir, t.ID)); e == nil {
+			_, e = recoverTask(dir, t, s, c)
+			if e != nil {
+				blocked = true
+				stop = e
+			}
+			continue
+		}
+		if s.Status != "pending" {
+			blocked = true
+			stop = errors.New("prior request incomplete or failed; never automatically resend")
+			continue
+		}
+		if recoverOnly || blocked && !continuePending {
+			continue
+		}
+		spec, e := taskSpec(dir, t)
+		if e != nil {
+			stop = e
+			break
+		} // Re-read credentials before EVERY paid request, including batch items.
+		currentBinding, e := loadBinding(root)
+		if e != nil {
+			stop = e
+			break
+		}
+		currentConfig, e := loadLocal(root)
+		if e != nil {
+			stop = e
+			break
+		}
+		currentRegistry, e := loadRegistry(root)
+		if e != nil {
+			stop = e
+			break
+		}
+		p, e := makePlan(root, currentBinding, currentConfig, currentRegistry, spec, true)
+		if e != nil {
+			stop = e
+			break
+		}
+		if !planMatches(p, t.Plan) {
+			stop = errors.New("request plan changed; create a new job rather than modifying a pending approved plan")
+			break
+		}
+		fmt.Fprintln(os.Stderr, "REQUEST", t.ID, p.Model, p.Protocol)
+		if e = receive(dir, t.ID, p, currentConfig.Defaults.Timeout); e != nil {
+			stop = e
+			break
+		}
+		s, e = readState(dir, t.ID)
+		if e != nil {
+			stop = e
+			break
+		}
+		_, e = recoverTask(dir, t, s, currentConfig)
+		if e != nil {
+			stop = e
+			break
+		}
+	}
+	rep, e := reportJob(dir, m)
+	if e != nil {
+		return rep, e
+	}
+	if stop != nil {
+		return rep, stop
+	}
+	if rep.Completed != rep.Total {
+		return rep, errors.New("job is not fully complete; inspect report and resume/recover")
+	}
+	return rep, nil
+}
+func reportJob(dir string, m Manifest) (JobReport, error) {
+	rep := JobReport{Job: dir, Total: len(m.Tasks)}
+	seen := map[string]bool{}
+	for _, t := range m.Tasks {
+		s, e := readState(dir, t.ID)
+		if e != nil {
+			return rep, e
+		}
+		for i := range s.Artifacts {
+			a := &s.Artifacts[i]
+			a.Duplicate = seen[a.SHA256]
+			seen[a.SHA256] = true
+		}
+		if s.Status == "completed" {
+			rep.Completed++
+		}
+		if s.Status == "needs_review" {
+			rep.NeedsReview++
+		}
+		rep.Tasks = append(rep.Tasks, TaskReport{t.ID, t.Spec.Name, t.Plan.Model, t.Plan.Protocol, s})
+	}
+	if cs, e := contactSheet(dir, rep); e == nil {
+		rep.ContactSheet = cs
+	}
+	if e := writeJSON(filepath.Join(dir, "report.json"), rep); e != nil {
+		return rep, e
+	}
+	return rep, nil
+}
+func contactSheet(dir string, r JobReport) (string, error) {
+	var paths []string
+	for _, t := range r.Tasks {
+		if len(t.State.Artifacts) > 0 {
+			paths = append(paths, t.State.Artifacts[0].File)
+		}
+	}
+	if len(paths) == 0 {
+		return "", errors.New("no images")
+	}
+	if len(paths) > 36 {
+		paths = paths[:36]
+	}
+	const cell = 192
+	cols := min(4, len(paths))
+	rows := (len(paths) + cols - 1) / cols
+	canvas := image.NewRGBA(image.Rect(0, 0, cols*cell, rows*cell))
+	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.RGBA{235, 235, 235, 255}), image.Point{}, draw.Src)
+	for i, p := range paths {
+		if strings.Contains(p, "..") || strings.Contains(p, "\\") {
+			continue
+		}
+		b, e := readLimited(filepath.Join(dir, filepath.FromSlash(p)), maxOutputImage)
+		if e != nil {
+			continue
+		}
+		if _, e = inspectImage(b); e != nil {
+			continue
+		}
+		im, _, e := image.Decode(bytes.NewReader(b))
+		if e != nil {
+			continue
+		}
+		w, h := im.Bounds().Dx(), im.Bounds().Dy()
+		f := float64(cell-12) / float64(max(w, h))
+		nw, nh := max(1, int(float64(w)*f)), max(1, int(float64(h)*f))
+		thumb := scaled(im, nw, nh)
+		x := i%cols*cell + (cell-nw)/2
+		y := i/cols*cell + (cell-nh)/2
+		draw.Draw(canvas, image.Rect(x, y, x+nw, y+nh), thumb, image.Point{}, draw.Over)
+	}
+	var buf bytes.Buffer
+	if e := jpeg.Encode(&buf, canvas, &jpeg.Options{Quality: 85}); e != nil {
+		return "", e
+	}
+	if e := writeAtomic(filepath.Join(dir, "contact-sheet.jpg"), buf.Bytes()); e != nil {
+		return "", e
+	}
+	return "contact-sheet.jpg", nil
+}
