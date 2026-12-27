@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.0-rc.2 — stability release candidate
+
+- Validate native resolution/ratio separately from final local delivery; reject false completion when native tier is too small; explicit tier no longer overwritten by exact target size.
+- Independent job schema, rc.1 local response recovery, explicit no-network migration of legacy unsent tasks; deterministic full request fingerprints including multipart content and reference hashes, excluding credentials.
+- Preserve explicit false/empty batch overrides; reject null, duplicate and unknown fields.
+- Status rechecks artifacts and reports recoverable/integrity_failed; hash saved raw responses and native images; do not trust modified cached originals.
+- Preserve Retry-After safely; read-only Gemini discovery uses configured API version and bounded pagination. Unknown native tiers require verified registry capability for both model families.
+- Extend scoped Codex TOML reader to provider/profile inline tables; retain installed binding on upgrade; support independent config import. Full TOML grammar and session overrides remain out of scope.
+- Embed the single VERSION source into Go; Windows installer checks version agreement. Expand CLI, race, integrity and legacy regression tests.
+- No changes to default GPT model, optional independent gateway, approval checks or no-auto-resend policy. Still a prerelease: live GPT/Gemini and real Codex workflows require acceptance testing.
+
 ## 3.0.0-rc.1 — release candidate
 
 Replaces the duplicated v2.5 PowerShell/Python API code with a single standalone Go client. Adds inherited/optional per-family configuration, explicit full gateway approval, model registry plus dynamic GPT Image and Gemini names, serial journaled jobs, hashed reference snapshots, bounded streamed response storage, deterministic PNG/JPEG integrity and pixel processing, raw recovery, 12 prompt workflows, quality reports/contact sheets, transactional staged install and backup, and source release/CI workflows.

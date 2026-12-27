@@ -16,7 +16,7 @@ gh auth login
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-github.ps1 -PublishTag
 ```
 
-脚本读取登录账号，显示即将创建的公开仓库名，要求输入 `PUBLISH`。只提交源码白名单，不提交本地配置、认证文件、生成图片、日志、二进制文件。需要 Git 已配置提交者身份。标签 `v3.0.0-rc.1` 触发 Windows x64/ARM64 构建及 x64 Windows 离线安装测试；通过后 Release workflow 上传 ZIP 与 SHA-256，并标为 prerelease。若失败，先检查日志，不要宣传为稳定版。
+脚本读取登录账号，显示即将创建的公开仓库名，要求输入 `PUBLISH`。只提交源码白名单，不提交本地配置、认证文件、生成图片、日志、二进制文件。需要 Git 已配置提交者身份。标签 `v3.0.0-rc.2` 触发 Windows x64/ARM64 构建及 x64 Windows 离线安装测试；通过后 Release workflow 上传 ZIP 与 SHA-256，并标为 prerelease。若失败，先检查日志，不要宣传为稳定版。
 
 ## 方法 B：网页创建空仓库再推送源码
 
@@ -27,11 +27,11 @@ git init -b main
 git add .
 git diff --cached --name-only
 git diff --cached --check
-git commit -m "Initial lchuang-image-api v3.0.0-rc.1"
+git commit -m "Initial lchuang-image-api v3.0.0-rc.2"
 git remote add origin https://github.com/YOUR_ACCOUNT/lchuang-image-api.git
 git push -u origin main
-git tag v3.0.0-rc.1
-git push origin v3.0.0-rc.1
+git tag v3.0.0-rc.2
+git push origin v3.0.0-rc.2
 ```
 
 替换 `YOUR_ACCOUNT`；检查暂存文件，不在已有其他项目仓库执行。仓库已存在则使用正常 Git 流程，勿覆盖无关内容。

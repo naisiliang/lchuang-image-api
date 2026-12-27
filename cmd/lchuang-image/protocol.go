@@ -116,7 +116,7 @@ func modelCapability(r Registry, s Spec) (Capability, bool, error) {
 	c := Capability{Family: family, MaxImages: 4, Source: "conservative dynamic model; advanced capabilities unverified"}
 	if family == "gemini" {
 		c.Ratios = basicRatios
-		c.Tiers = []string{"1K", "2K", "4K"}
+		// Unknown models can pass a basic ratio; explicit tiers require a registry entry.
 	}
 	return c, false, nil
 }
@@ -155,6 +155,7 @@ type RequestPlan struct {
 	Ratio            string   `json:"ratio,omitempty"`
 	Tier             string   `json:"tier,omitempty"`
 	RequestBytes     int      `json:"request_bytes"`
+	Fingerprint      string   `json:"request_fingerprint,omitempty"`
 	Warnings         []string `json:"warnings,omitempty"`
 	Body             []byte   `json:"-"`
 	ContentType      string   `json:"-"`
@@ -263,7 +264,7 @@ func nativeOpenAI(r float64, w, h int, tier string, flex bool) (string, error) {
 	if tier == "8K" {
 		return "", errors.New("8K native GPT not verified for this capability profile")
 	}
-	if w == 0 {
+	if w == 0 || tier != "" {
 		long := 1024.0
 		if tier == "2K" {
 			long = 2048
@@ -472,6 +473,9 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 	if s.Resolution != "" && !has([]string{"1K", "2K", "4K", "8K"}, s.Resolution) {
 		return p, errors.New("invalid resolution tier")
 	}
+	if s.Resolution != "" && !known {
+		return p, errors.New("native resolution tier unverified for this dynamic model; register verified capability or omit tier")
+	}
 	w, h, e := dimensions(s.Size)
 	if e != nil {
 		return p, e
@@ -552,6 +556,19 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 			p.URL = base + "/v1/images/edits"
 			var buf bytes.Buffer
 			mw := multipart.NewWriter(&buf)
+			// Derive a stable boundary from the ordered semantic payload. The
+			// fingerprint must remain identical when rebuilding a multipart plan.
+			seed, _ := json.Marshal(fields)
+			parts := []string{digest(seed)}
+			for _, im := range imgs {
+				parts = append(parts, digest(im.Data))
+			}
+			if mask != nil {
+				parts = append(parts, "mask:"+digest(mask.Data))
+			}
+			if e = mw.SetBoundary("lchuang-" + digest([]byte(strings.Join(parts, "|")))[:48]); e != nil {
+				return p, e
+			}
 			for _, k := range []string{"model", "prompt", "size", "quality", "background"} {
 				if v, ok := fields[k]; ok {
 					if e = mw.WriteField(k, v.(string)); e != nil {
@@ -616,7 +633,7 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 			}
 		}
 		tier := s.Resolution
-		if tier == "" && w > 0 && !cap.LegacyGemini {
+		if tier == "" && w > 0 && !cap.LegacyGemini && known {
 			area := int64(w) * int64(h)
 			tier = "1K"
 			if area > 1048576 {
@@ -700,5 +717,30 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 	if ep.Header == "x-goog-api-key" && (proto == "openai" || proto == "openai-responses") {
 		return p, errors.New("OpenAI protocol requires Bearer authentication")
 	}
+	// Bind the exact encoded payload, routing and local delivery settings to the plan.
+	// No credential, credential hash, or absolute input path is included.
+	semantic := s
+	semantic.Family, semantic.Protocol = p.Family, p.Protocol
+	semantic.Images = nil
+	semantic.Mask = ""
+	inputHashes := make([]string, 0, len(imgs))
+	for _, im := range imgs {
+		inputHashes = append(inputHashes, digest(im.Data))
+	}
+	maskHash := ""
+	if mask != nil {
+		maskHash = digest(mask.Data)
+	}
+	canonical, e := json.Marshal(struct {
+		Spec                                                           Spec
+		URL, Header, Revision, ContentType, BodyHash, NativeSize, Tier string
+		Inputs                                                         []string
+		Mask                                                           string
+		Width, Height                                                  int
+	}{semantic, p.URL, ep.Header, ep.Revision, p.ContentType, digest(p.Body), p.NativeSize, p.Tier, inputHashes, maskHash, p.TargetWidth, p.TargetHeight})
+	if e != nil {
+		return p, e
+	}
+	p.Fingerprint = digest(canonical)
 	return p, nil
 }

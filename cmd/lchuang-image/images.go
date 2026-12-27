@@ -52,6 +52,7 @@ type Artifact struct {
 	SHA256          string   `json:"sha256"`
 	NativeWidth     int      `json:"native_width"`
 	NativeHeight    int      `json:"native_height"`
+	NativeSHA256    string   `json:"native_sha256,omitempty"`
 	Bytes           int      `json:"bytes"`
 	HasTransparency bool     `json:"has_transparency"`
 	Transformed     bool     `json:"transformed"`
@@ -59,6 +60,43 @@ type Artifact struct {
 	Warnings        []string `json:"warnings,omitempty"`
 }
 
+// Native tiers describe upstream pixels, not the locally resized result. For
+// GPT Images an explicit tier maps to an exact requested native size. For
+// Gemini tiers, use a conservative long-edge floor; this is a lower-bound
+// check, not proof of optical detail or a model's exact advertised dimensions.
+func nativeMismatch(s Spec, p RequestPlan, w, h int) string {
+	if w <= 0 || h <= 0 {
+		return "native dimensions unavailable; review required"
+	}
+	if p.Protocol == "openai" || p.Protocol == "openai-responses" {
+		if s.Resolution != "" || (s.Resize == "native" && p.NativeSize != "" && p.NativeSize != "auto") {
+			nw, nh, e := dimensions(p.NativeSize)
+			if e != nil || nw == 0 || nh == 0 {
+				return "native size cannot be verified"
+			}
+			if w != nw || h != nh {
+				return fmt.Sprintf("native pixel mismatch: requested %dx%d, received %dx%d; local resize does not satisfy native request", nw, nh, w, h)
+			}
+		}
+		return ""
+	}
+	tier := p.Tier
+	if tier == "" {
+		tier = s.Resolution
+	}
+	if tier != "" {
+		floor := map[string]int{"1K": 870, "2K": 1740, "4K": 3480, "8K": 6960}[tier]
+		if floor == 0 || max(w, h) < floor {
+			return fmt.Sprintf("native %s tier below conservative pixel floor: received %dx%d", tier, w, h)
+		}
+	}
+	for _, part := range strings.Fields(p.NativeSize) {
+		if r, _, e := ratioNum(part); e == nil && r > 0 && absRatio(w, h, r) > .025 {
+			return fmt.Sprintf("native aspect mismatch: requested %s, received %dx%d", part, w, h)
+		}
+	}
+	return ""
+}
 func transparent(im image.Image) bool {
 	if a, ok := im.(interface{ Opaque() bool }); ok {
 		return !a.Opaque()

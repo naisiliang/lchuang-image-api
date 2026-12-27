@@ -21,5 +21,13 @@ try {
  $failed=$false;try{& $installer -ConfigPath (Join-Path $temp 'missing.toml') -SkillsDir $skills -ApproveGateway -NonInteractive}catch{$failed=$true}
  if(-not $failed){throw 'bad config did not abort'}
  & $exe doctor;if($LASTEXITCODE -ne 0){throw 'old install not preserved'}
+ # Upgrade without repeating custom path/provider; stored binding must be preserved.
+ & $installer -SkillsDir $skills -ApproveGateway -NonInteractive
+ $binding=Get-Content -LiteralPath (Join-Path $target 'config-paths.json') -Raw | ConvertFrom-Json
+ if($binding.ConfigTomlPath -ine $config -or $binding.AuthJsonPath -ine $auth -or $binding.ImageProvider -cne 'lchuang'){throw 'upgrade did not retain binding'}
+ $independent=Join-Path $temp 'independent.json';$independentSkills=Join-Path $temp 'independent-skills'
+ [IO.File]::WriteAllText($independent,'{"gateway":{"base_url":"https://independent.invalid/v1","api_key":"offline-independent-test"}}',[Text.UTF8Encoding]::new($false))
+ & $installer -ConfigPath (Join-Path $temp 'independent-home\missing.toml') -SkillsDir $independentSkills -LocalConfigPath $independent -ApproveGateway -NonInteractive
+ & (Join-Path $independentSkills 'lchuang-image-api\bin\lchuang-image.exe') doctor;if($LASTEXITCODE -ne 0){throw 'independent install failed'}
  Write-Host 'WINDOWS INSTALL SMOKE: PASS'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}

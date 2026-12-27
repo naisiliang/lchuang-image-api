@@ -2,17 +2,17 @@
 
 Codex 生图 Skill：GPT Image + Gemini/Nano Banana 双引擎，动态模型名称、独立或继承网关、可恢复批量任务、专业提示词与图片质检。Windows 独立 Go 可执行文件，无须 Python/SDK/Go 运行环境。
 
-**当前为 v3.0.0-rc.1 验收候选版。** 本地构建和模拟测试不等于 Windows 实机或真实中转站通过。请先用测试渠道验收。默认模型按原要求保留 `gpt-image-2`，网关必须实际支持；新模型按精确 ID 透传，不承诺未知高级参数或全新协议。不要用此工具向未经授权的服务发送凭证。
+**当前为 v3.0.0-rc.2 验收候选版。** rc.2 修复 rc.1 的分辨率验收、任务迁移、请求指纹、参数覆盖、文件状态与配置升级问题。自动化测试不等于用户本机 Codex 或真实中转站通过。请先用测试渠道验收。默认模型按原要求保留 `gpt-image-2`，网关必须实际支持；新模型按精确 ID 透传，不承诺未知高级参数或全新协议。不要用此工具向未经授权的服务发送凭证。
 
 ## 下载与安装（Windows 10/11）
 
-- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择 `v3.0.0-rc.1` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
+- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择 `v3.0.0-rc.2` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
 - [开发源码](https://github.com/naisiliang/lchuang-image-api/tree/main)：用于审查、开发和编译。
 
 
 
 1. 从可信 Release 下载 Windows `amd64`（Intel/AMD x64）或 `arm64`（ARM Windows）ZIP，核对 `.sha256`。解压后双击 `install.cmd`。不要下载 GitHub 自动生成的 Source code ZIP 用于安装。
-2. 输入真实的 Codex `config.toml` 或目录，可自定义 `auth.json` 和 provider。安装器默认优先升级已有 `.codex/skills/lchuang-image-api`；新安装建议 `~/.agents/skills`，也可直接指定真实 Skills 父目录。不要同时装两份同名 Skill。
+2. 先选择真实 Skills 父目录，再输入 Codex `config.toml` 或目录，可自定义 `auth.json` 和 provider；升级默认沿用已有绑定。独立网关用户可在安装校验菜单选择 C 导入本地 JSON，或使用 `install.ps1 -LocalConfigPath PATH`。安装器默认优先升级已有 `.codex/skills/lchuang-image-api`；新安装建议 `~/.agents/skills`，也可直接指定真实 Skills 父目录。不要同时装两份同名 Skill。
 3. 确认显示的完整网关 URL 和密钥来源；只对可信网关输入 `YES`。安装不联网、不扣费，不改 Codex 配置。旧 Skill 移到 Skills 目录之外备份；本地独立配置和用户模型表保留。
 4. 重开 Codex 会话。直接输入：
 
@@ -54,14 +54,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-from-githu
 
 ## 专业生产流程
 
-一次 `run --n N` 或 `batch --plan FILE`（参考 [`examples/batch.json`](examples/batch.json)，图片文件需自己提供）最多创建100个串行单图任务。共享产品参考图复制到任务快照并校验哈希，发请求前检查路径、容量和参数，持久化状态。网络中断不自动重试已发送的请求；`recover` 处理已收到的响应，`resume` 仅执行尚未发送的任务。`retry` 必须人工确认并另建任务，先核对扣费。保留原始图片、最终图片、真实尺寸/透明度/哈希/重复提示、`manifest.json`、`report.json` 和缩略对照图（最多36张）。视觉一致性、文案、产品结构仍需实际查看或人工复核，不冒充 OCR/视觉自动认证。
+一次 `run --n N` 或 `batch --plan FILE`（参考 [`examples/batch.json`](examples/batch.json)，图片文件需自己提供）最多创建100个串行单图任务。共享产品参考图复制到任务快照并校验哈希，发请求前检查路径、容量和参数，持久化状态。网络中断不自动重试已发送的请求；`recover` 处理已收到的响应，`resume` 仅执行尚未发送且请求指纹一致的任务。rc.1 已接收响应可直接恢复；旧版未发送任务需审阅 manifest 后手动 `migrate --job DIR`（无网络），再 resume。`retry` 必须人工确认并另建任务，先核对扣费。保留原始图片、最终图片、真实尺寸/透明度/哈希/重复提示、`manifest.json`、`report.json` 和缩略对照图（最多36张）。视觉一致性、文案、产品结构仍需实际查看或人工复核，不冒充 OCR/视觉自动认证。
 
-PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素，默认 pad 不裁切、不放大。若需要放大，先保存原图并提示，用户授权才使用 `recover --job DIR --allow-upscale`，从已保存响应恢复，无需重新生图。原生分辨率档位与本地处理像素必须分开报告。当前 WebP/GIF/SVG、异步任务查询、模型新协议、自动产品合成/OCR、并发批量尚不属于稳定功能。
+PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素，默认 pad 不裁切、不放大。若需要放大，先保存原图并提示，用户授权才使用 `recover --job DIR --allow-upscale`，从已保存响应恢复，无需重新生图。原生分辨率档位与本地处理像素分开报告；显式 GPT 档位核对实际请求像素，Gemini 档位按保守像素下限与原生比例核对（并非光学质量认证）。原生不达标标记 needs_review，即使局部处理达到了最终尺寸。当前 WebP/GIF/SVG、异步任务查询、模型新协议、自动产品合成/OCR、并发批量尚不属于稳定功能。
 
 ## 开发与发布
 
 开发环境 Go 1.23+；核心无第三方 Go 模块。`go test ./...`、`go vet ./...`、`python scripts/package.py --arch amd64`，ARM64 改 `--arch arm64`。Python 仅用于开发打包，用户不需要。Linux/macOS 可构建 CLI 但未提供桌面安装包。Windows CI 和发布工作流已准备，实际运行结果以 GitHub Actions 为准。GitHub Release workflow 在 main 首次提交新候选版本或推送版本标签后构建 Windows ZIP 与 SHA-256，并标记 prerelease；现有同名 Release 不覆盖。发布前应运行真实 GPT/Gemini 单图、编辑、至少30张连续任务、Windows 10/11 安装升级验收。
 
-维护者：本仓库日常开发使用分支和 Pull Request，合并 main 前查看 CI。发布新候选版时更新 `skill/lchuang-image-api/VERSION`，在 main 触发发布工作流；不要覆盖已有 Release。另有 `scripts/publish-github.ps1` 供将源码发布到自己的新仓库（详见 PUBLISH_GITHUB.md）。公开前检查 MIT 许可及源码，不包含本机配置、密钥、图片或日志。不会自动下载安装未知代码。回滚/卸载使用发布包 `rollback.ps1`（先关闭 Codex）。
+维护者：本仓库日常开发使用分支和 Pull Request，合并 main 前查看 CI。发布新候选版时只更新 `skill/lchuang-image-api/VERSION`（Go 编译嵌入，安装时校验执行器版本），在 main 触发发布工作流；不要覆盖已有 Release。另有 `scripts/publish-github.ps1` 供将源码发布到自己的新仓库（详见 PUBLISH_GITHUB.md）。公开前检查 MIT 许可及源码，不包含本机配置、密钥、图片或日志。不会自动下载安装未知代码。回滚/卸载使用发布包 `rollback.ps1`（先关闭 Codex）。
 
 License: MIT. Go runtime notice in GO-LICENSE.txt. Security limitations: [SECURITY.md](SECURITY.md). Test scope: [TEST_REPORT.md](TEST_REPORT.md).

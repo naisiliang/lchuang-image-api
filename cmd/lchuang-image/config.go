@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	release "lchuang-image-api"
 	"net"
 	"net/url"
 	"os"
@@ -16,7 +17,8 @@ import (
 	"strings"
 )
 
-const version = "3.0.0-rc.1"
+var version = release.Version
+
 const defaultModel = "gpt-image-2"
 const maxConfig = 2 << 20
 
@@ -83,8 +85,68 @@ func readLimited(p string, n int64) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// Reject exact duplicate JSON keys before decoding. The stdlib otherwise
+// silently accepts last-value-wins, including configuration and task fields.
+func uniqueJSON(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var walk func(int) error
+	walk = func(depth int) error {
+		if depth > 100 {
+			return errors.New("JSON nesting exceeds limit")
+		}
+		t, e := d.Token()
+		if e != nil {
+			return e
+		}
+		delim, ok := t.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for d.More() {
+				key, e := d.Token()
+				if e != nil {
+					return e
+				}
+				k, ok := key.(string)
+				if !ok || seen[k] {
+					return errors.New("duplicate or invalid JSON field")
+				}
+				seen[k] = true
+				if e = walk(depth + 1); e != nil {
+					return e
+				}
+			}
+		case '[':
+			for d.More() {
+				if e = walk(depth + 1); e != nil {
+					return e
+				}
+			}
+		default:
+			return errors.New("invalid JSON container")
+		}
+		_, e = d.Token()
+		return e
+	}
+	if e := walk(0); e != nil {
+		return e
+	}
+	if _, e := d.Token(); e != io.EOF {
+		return errors.New("trailing JSON data")
+	}
+	return nil
+}
 func strictJSON(b []byte, v any) error {
-	d := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})))
+	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
+	if e := uniqueJSON(b); e != nil {
+		return e
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if e := d.Decode(v); e != nil {
 		return e
@@ -356,12 +418,118 @@ func assignAt(s string) int {
 func relevant(p []string) bool {
 	n := len(p)
 	if n == 1 {
-		return p[0] == "model_provider" || p[0] == "openai_base_url" || p[0] == "profile" || p[0] == "model_providers"
+		return p[0] == "model_provider" || p[0] == "openai_base_url" || p[0] == "profile" || p[0] == "model_providers" || p[0] == "profiles"
 	}
-	if n == 2 && p[0] == "model_providers" {
+	if n == 2 && (p[0] == "model_providers" || p[0] == "profiles") {
 		return true
 	}
 	return n == 3 && ((p[0] == "model_providers" && (p[2] == "base_url" || p[2] == "env_key")) || (p[0] == "profiles" && (p[2] == "model_provider" || p[2] == "openai_base_url")))
+}
+
+// Split only top-level comma separators; strings and nested containers are
+// opaque. This extends the scoped gateway reader, not a general TOML parser.
+func inlineFields(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) < 2 || raw[0] != '{' || raw[len(raw)-1] != '}' {
+		return nil, errors.New("expected inline gateway table")
+	}
+	raw = raw[1 : len(raw)-1]
+	var q byte
+	triple := false
+	var stack []byte
+	start := 0
+	out := []string{}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if q != 0 {
+			if q == '"' && c == '\\' {
+				i++
+				continue
+			}
+			if c == q {
+				if triple {
+					if i+2 < len(raw) && raw[i+1] == q && raw[i+2] == q {
+						i += 2
+						q = 0
+						triple = false
+					}
+				} else {
+					q = 0
+				}
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			q = c
+			if i+2 < len(raw) && raw[i+1] == c && raw[i+2] == c {
+				i += 2
+				triple = true
+			}
+		case '{', '[':
+			stack = append(stack, c)
+		case '}', ']':
+			if len(stack) == 0 || (c == '}' && stack[len(stack)-1] != '{') || (c == ']' && stack[len(stack)-1] != '[') {
+				return nil, errors.New("invalid inline table delimiters")
+			}
+			stack = stack[:len(stack)-1]
+		case ',':
+			if len(stack) == 0 {
+				x := strings.TrimSpace(raw[start:i])
+				if x == "" {
+					return nil, errors.New("empty inline field")
+				}
+				out = append(out, x)
+				start = i + 1
+			}
+		}
+	}
+	if q != 0 || len(stack) != 0 {
+		return nil, errors.New("unterminated inline table value")
+	}
+	x := strings.TrimSpace(raw[start:])
+	if x != "" {
+		out = append(out, x)
+	} else if len(out) > 0 {
+		return nil, errors.New("trailing comma in inline gateway table")
+	}
+	return out, nil
+}
+func collectGateway(m map[string]string, p []string, raw string) error {
+	if !relevant(p) {
+		return nil
+	}
+	if len(p) <= 2 && (p[0] == "model_providers" || p[0] == "profiles") {
+		fields, e := inlineFields(raw)
+		if e != nil {
+			return errors.New("unsupported relevant TOML table; use ordinary or inline gateway tables")
+		}
+		for _, field := range fields {
+			i := assignAt(field)
+			if i < 0 {
+				return errors.New("invalid inline table assignment")
+			}
+			k, e := keyParts(field[:i])
+			if e != nil {
+				return e
+			}
+			path := append(append([]string{}, p...), k...)
+			if e = collectGateway(m, path, field[i+1:]); e != nil {
+				return e
+			}
+		}
+		return nil
+	}
+	k := strings.Join(p, "\x00")
+	if _, ok := m[k]; ok {
+		return errors.New("duplicate relevant TOML key")
+	}
+	v, e := tomlString(raw)
+	if e != nil {
+		return errors.New("unsupported or invalid Codex gateway field; use explicit provider or local configuration")
+	}
+	m[k] = v
+	return nil
 }
 func parseCodex(s string) (map[string]string, error) {
 	rows, e := statements(s)
@@ -406,15 +574,9 @@ func parseCodex(s string) (map[string]string, error) {
 		if arrayTable || !relevant(p) {
 			continue
 		}
-		k := strings.Join(p, "\x00")
-		if _, ok := m[k]; ok {
-			return nil, errors.New("duplicate relevant TOML key")
+		if e = collectGateway(m, p, r[i+1:]); e != nil {
+			return nil, e
 		}
-		v, e := tomlString(r[i+1:])
-		if e != nil {
-			return nil, errors.New("unsupported or invalid Codex gateway field; use explicit provider or local configuration")
-		}
-		m[k] = v
 	}
 	return m, nil
 }

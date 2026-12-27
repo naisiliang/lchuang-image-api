@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,8 +32,8 @@ func confirm(word string) bool {
 	return strings.TrimSpace(v) == word
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, `lchuang-image-api 3.0.0-rc.1
-Commands: doctor, bind, plan, run, batch, resume, recover, status, retry, unlock, models, version
+	fmt.Fprintln(os.Stderr, "lchuang-image-api "+version+`
+Commands: doctor, bind, plan, run, batch, resume, recover, status, migrate, retry, unlock, models, version
 Every command accepts --skill-dir PATH (otherwise parent of bin directory).
 Install/bind is a human-only action. plan/doctor never send network requests.
 run --prompt TEXT [--model ID] [--ratio 16:9] [--resolution 2K] [--size 1920x1080]
@@ -41,6 +42,7 @@ run --prompt TEXT [--model ID] [--ratio 16:9] [--resolution 2K] [--size 1920x108
     [--allow-upscale] [--protocol openai|gemini|gemini-v1|gemini-interactions|openai-responses]
 batch --plan FILE [--out-dir DIR]
 resume --job DIR [--continue-pending]; recover --job DIR (no paid POST)
+migrate --job DIR (explicit human approval of legacy pending plans; no paid POST)
 retry --job DIR --task TASK-ID (explicit human approval, creates NEW job)
 Use --help after a command for all flags.`)
 }
@@ -108,7 +110,7 @@ func execute(args []string) error {
 	case "batch":
 		f.StringVar(&planFile, "plan", "", "batch JSON path")
 		f.StringVar(&out, "out-dir", "", "parent output directory")
-	case "resume", "recover", "status", "unlock":
+	case "resume", "recover", "status", "unlock", "migrate":
 		f.StringVar(&job, "job", "", "job directory")
 		if cmd == "recover" {
 			f.BoolVar(&recoverUpscale, "allow-upscale", false, "allow local upscale of saved original, never sends paid request")
@@ -157,6 +159,10 @@ func execute(args []string) error {
 				return e
 			}
 			defer unlock()
+			m, e = loadJob(job)
+			if e != nil {
+				return e
+			}
 			rep, e := reportJob(job, m)
 			if e == nil {
 				printJSON(rep)
@@ -190,7 +196,17 @@ func execute(args []string) error {
 		if authPath != "" {
 			b.AuthPath, _ = filepath.Abs(authPath)
 		}
-		b.Provider = provider
+		// A plain rebind keeps the existing explicit provider; switching config
+		// paths or an explicitly supplied provider is a deliberate new selection.
+		providerSet := false
+		f.Visit(func(fl *flag.Flag) {
+			if fl.Name == "image-provider" {
+				providerSet = true
+			}
+		})
+		if configPath != "" || providerSet {
+			b.Provider = provider
+		}
 		b.Approved = map[string]string{}
 		eps, e := endpoints(b, c, false)
 		if e != nil {
@@ -234,6 +250,21 @@ func execute(args []string) error {
 	r, e := loadRegistry(*root)
 	if e != nil {
 		return e
+	}
+	if cmd == "migrate" {
+		if job == "" {
+			return errors.New("--job required")
+		}
+		job, _ = filepath.Abs(job)
+		fmt.Fprintln(os.Stderr, "Review the existing manifest. Legacy pending tasks lack a full request fingerprint; adopting their current plans authorizes later resume only. No network now.")
+		if !confirm("MIGRATE") {
+			return errors.New("migration cancelled")
+		}
+		if e := migrateLegacy(*root, job, b, c, r); e != nil {
+			return e
+		}
+		fmt.Println("MIGRATE: PASS (no network)")
+		return nil
 	}
 	if cmd == "resume" {
 		if job == "" {
@@ -345,51 +376,76 @@ func endpoints(b Binding, c LocalConfig, approved bool) ([]Endpoint, error) {
 	return a, nil
 }
 func listModels(ep Endpoint) error {
+	ids, complete, e := discoverModels(ep)
+	if e != nil {
+		return e
+	}
+	printJSON(map[string]any{"models": ids, "complete": complete, "note": "Availability only; does not prove image or parameter support. No image request sent."})
+	return nil
+}
+func discoverModels(ep Endpoint) ([]string, bool, error) {
 	base := strings.TrimSuffix(strings.TrimSuffix(ep.URL, "/v1beta"), "/v1")
 	path := "/v1/models"
-	if ep.Family == "gemini" && ep.Protocol != "openai" && ep.Protocol != "openai-responses" {
+	if ep.Family == "gemini" && ep.Protocol != "openai" && ep.Protocol != "openai-responses" && ep.Protocol != "gemini-v1" {
 		path = "/v1beta/models"
-	}
-	req, e := http.NewRequest("GET", base+path, nil)
-	if e != nil {
-		return errors.New("model list request invalid")
-	}
-	if ep.Header == "x-goog-api-key" {
-		req.Header.Set("x-goog-api-key", ep.Key)
-	} else {
-		req.Header.Set("Authorization", "Bearer "+ep.Key)
 	}
 	cl := apiClient(30)
 	defer cl.CloseIdleConnections()
-	res, e := cl.Do(req)
-	if e != nil {
-		return errors.New("model discovery unavailable")
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return errors.New(httpHint(res.StatusCode))
-	}
-	raw, e := io.ReadAll(io.LimitReader(res.Body, maxConfig+1))
-	if e != nil || len(raw) > maxConfig {
-		return errors.New("model list exceeds cap")
-	}
-	var m map[string]any
-	if e = json.Unmarshal(raw, &m); e != nil {
-		return errors.New("invalid model list")
-	}
-	var ids []string
-	for _, v := range array(m["data"]) {
-		id := str(object(v)["id"])
-		if modelPattern.MatchString(id) && !strings.Contains(id, ep.Key) {
-			ids = append(ids, id)
+	ids := []string{}
+	seen := map[string]bool{}
+	tokens := map[string]bool{}
+	token := ""
+	for page := 0; page < 20; page++ {
+		u := base + path
+		if token != "" {
+			u += "?pageToken=" + url.QueryEscape(token)
 		}
-	}
-	for _, v := range array(m["models"]) {
-		id := strings.TrimPrefix(str(object(v)["name"]), "models/")
-		if modelPattern.MatchString(id) && !strings.Contains(id, ep.Key) {
-			ids = append(ids, id)
+		req, e := http.NewRequest("GET", u, nil)
+		if e != nil {
+			return nil, false, errors.New("model list request invalid")
 		}
+		if ep.Header == "x-goog-api-key" {
+			req.Header.Set("x-goog-api-key", ep.Key)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+ep.Key)
+		}
+		res, e := cl.Do(req)
+		if e != nil {
+			return nil, false, errors.New("model discovery unavailable")
+		}
+		if res.StatusCode != 200 {
+			res.Body.Close()
+			return nil, false, errors.New(httpHint(res.StatusCode))
+		}
+		raw, e := io.ReadAll(io.LimitReader(res.Body, maxConfig+1))
+		res.Body.Close()
+		if e != nil || len(raw) > maxConfig {
+			return nil, false, errors.New("model list exceeds cap")
+		}
+		var m map[string]any
+		if json.Unmarshal(raw, &m) != nil {
+			return nil, false, errors.New("invalid model list")
+		}
+		add := func(id string) {
+			if modelPattern.MatchString(id) && !strings.Contains(id, ep.Key) && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		for _, v := range array(m["data"]) {
+			add(str(object(v)["id"]))
+		}
+		for _, v := range array(m["models"]) {
+			add(strings.TrimPrefix(str(object(v)["name"]), "models/"))
+		}
+		token = str(m["nextPageToken"])
+		if token == "" {
+			return ids, m["has_more"] != true, nil
+		}
+		if len(token) > 2048 || tokens[token] || strings.Contains(token, ep.Key) {
+			return ids, false, nil
+		}
+		tokens[token] = true
 	}
-	printJSON(map[string]any{"models": ids, "note": "Availability only; does not prove image or parameter support. No image request sent."})
-	return nil
+	return ids, false, nil
 }

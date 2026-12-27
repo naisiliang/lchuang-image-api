@@ -99,7 +99,10 @@ args = [
 openai_base_url="https://relay.example/v1"`, "openai_base_url", "https://relay.example/v1", false},
 		{"duplicate", `openai_base_url="https://a.example/v1"
 openai_base_url="https://b.example/v1"`, "", "", true},
-		{"inline relevant unsupported", `model_providers={foo={base_url="https://a.example/v1"}}`, "", "", true},
+		{"inline provider", `model_providers={foo={base_url="https://a.example/v1", env_key="RELAY_KEY", http_headers={x="a,b"}}}`, "model_providers\x00foo\x00base_url", "https://a.example/v1", false},
+		{"inline profile", `profiles={work={model_provider="foo"}}`, "profiles\x00work\x00model_provider", "foo", false},
+		{"inline duplicate", `model_providers={foo={base_url="https://a.example/v1",base_url="https://b.example/v1"}}`, "", "", true},
+		{"inline malformed", `model_providers={foo={base_url="https://a.example/v1",}}`, "", "", true},
 		{"malformed", `openai_base_url="https://a.example/v1`, "", "", true},
 		{"profile table", `profile="work"
 [profiles.work]

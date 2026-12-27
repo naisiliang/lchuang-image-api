@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,41 +17,49 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type BatchFile struct {
-	Defaults     Spec     `json:"defaults,omitempty"`
-	SharedImages []string `json:"shared_images,omitempty"`
-	Tasks        []Spec   `json:"tasks"`
+	Defaults     json.RawMessage   `json:"defaults,omitempty"`
+	SharedImages []string          `json:"shared_images,omitempty"`
+	Tasks        []json.RawMessage `json:"tasks"`
 }
 type Task struct {
 	ID   string      `json:"id"`
 	Spec Spec        `json:"spec"`
 	Plan RequestPlan `json:"plan"`
 }
+
+const jobSchemaVersion = 1
+
 type Manifest struct {
-	Version string `json:"version"`
-	JobID   string `json:"job_id"`
-	Created string `json:"created"`
-	Tasks   []Task `json:"tasks"`
+	SchemaVersion int    `json:"schema_version,omitempty"`
+	Version       string `json:"version"`
+	JobID         string `json:"job_id"`
+	Created       string `json:"created"`
+	Tasks         []Task `json:"tasks"`
 }
 type State struct {
 	Status     string     `json:"status"`
 	Updated    string     `json:"updated"`
 	HTTPStatus int        `json:"http_status,omitempty"`
 	RequestID  string     `json:"request_id,omitempty"`
+	RawSHA256  string     `json:"raw_sha256,omitempty"`
+	RetryAfter string     `json:"retry_after,omitempty"`
 	Error      string     `json:"error,omitempty"`
 	Artifacts  []Artifact `json:"artifacts,omitempty"`
 }
 type JobReport struct {
-	Job          string       `json:"job"`
-	Total        int          `json:"total"`
-	Completed    int          `json:"completed"`
-	NeedsReview  int          `json:"needs_review"`
-	Tasks        []TaskReport `json:"tasks"`
-	ContactSheet string       `json:"contact_sheet,omitempty"`
+	Job          string         `json:"job"`
+	Total        int            `json:"total"`
+	Completed    int            `json:"completed"`
+	NeedsReview  int            `json:"needs_review"`
+	StatusCounts map[string]int `json:"status_counts"`
+	Tasks        []TaskReport   `json:"tasks"`
+	ContactSheet string         `json:"contact_sheet,omitempty"`
 }
 type TaskReport struct {
 	ID       string `json:"id"`
@@ -123,6 +132,18 @@ func writeProbe(dir string) error {
 	}
 	return nil
 }
+func nonNullObject(raw []byte) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return false
+	}
+	for _, v := range fields {
+		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			return false
+		}
+	}
+	return true
+}
 func readBatch(path string) ([]Spec, error) {
 	b, e := readLimited(path, 8<<20)
 	if e != nil {
@@ -143,19 +164,23 @@ func readBatch(path string) ([]Spec, error) {
 		return filepath.Join(base, p)
 	}
 	out := []Spec{}
-	for i, t := range bf.Tasks {
-		d, _ := json.Marshal(bf.Defaults)
-		a, _ := json.Marshal(t)
-		var m map[string]json.RawMessage
-		var z map[string]json.RawMessage
-		_ = json.Unmarshal(d, &m)
-		_ = json.Unmarshal(a, &z)
-		for k, v := range z {
-			m[k] = v
+	var d Spec
+	if len(bf.Defaults) > 0 {
+		if !nonNullObject(bf.Defaults) || strictJSON(bf.Defaults, &d) != nil {
+			return nil, errors.New("invalid batch defaults")
 		}
-		merged, _ := json.Marshal(m)
-		var s Spec
-		_ = json.Unmarshal(merged, &s)
+	}
+	for i, t := range bf.Tasks {
+		// Decode onto defaults to preserve explicit false, empty strings and arrays.
+		// Decode null is rejected: it must not silently mean inherit for scalar fields.
+		if !nonNullObject(t) {
+			return nil, fmt.Errorf("invalid batch task %d; omit fields to inherit, null is not allowed", i+1)
+		}
+		s := d
+		s.Images = append([]string(nil), d.Images...)
+		if strictJSON(t, &s) != nil {
+			return nil, fmt.Errorf("invalid batch task %d", i+1)
+		}
 		s.Images = append(append([]string{}, bf.SharedImages...), s.Images...)
 		for j, p := range s.Images {
 			s.Images[j] = abs(p)
@@ -268,7 +293,7 @@ func createJob(root, output string, b Binding, c LocalConfig, r Registry, specs 
 	if e = os.Mkdir(dir, 0700); e != nil {
 		return "", m, e
 	}
-	m = Manifest{Version: version, JobID: id, Created: timeNow()}
+	m = Manifest{SchemaVersion: jobSchemaVersion, Version: version, JobID: id, Created: timeNow()}
 	complete := false
 	defer func() {
 		if !complete {
@@ -336,8 +361,8 @@ func loadJob(dir string) (Manifest, error) {
 	if e = strictJSON(b, &m); e != nil {
 		return m, errors.New("invalid job manifest")
 	}
-	if m.Version != version || len(m.Tasks) < 1 || len(m.Tasks) > maxTasks {
-		return m, errors.New("unsupported job version or task count")
+	if (m.SchemaVersion != jobSchemaVersion && !(m.SchemaVersion == 0 && m.Version == "3.0.0-rc.1")) || len(m.Tasks) < 1 || len(m.Tasks) > maxTasks {
+		return m, errors.New("unsupported job schema or task count")
 	}
 	for i, t := range m.Tasks {
 		if !safeName.MatchString(t.Spec.Name) || t.ID != fmt.Sprintf("%03d-%s", i+1, t.Spec.Name) {
@@ -397,6 +422,12 @@ func receive(dir, id string, p RequestPlan, timeout int) error {
 		rid = ""
 	}
 	state := State{Status: "unknown", HTTPStatus: res.StatusCode, RequestID: rid}
+	if v := strings.TrimSpace(res.Header.Get("Retry-After")); v != "" {
+		// Only retain valid standard values, never arbitrary gateway text.
+		if retryAfterValue(v) {
+			state.RetryAfter = v
+		}
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		state.Status = "http_error"
 		state.Error = httpHint(res.StatusCode)
@@ -416,7 +447,8 @@ func receive(dir, id string, p RequestPlan, timeout int) error {
 	}
 	tmp := file.Name()
 	defer os.Remove(tmp)
-	n, e := io.Copy(file, io.LimitReader(res.Body, maxResponse+1))
+	hash := sha256.New()
+	n, e := io.Copy(io.MultiWriter(file, hash), io.LimitReader(res.Body, maxResponse+1))
 	if e == nil && n <= maxResponse {
 		e = file.Sync()
 	}
@@ -435,7 +467,18 @@ func receive(dir, id string, p RequestPlan, timeout int) error {
 		return errors.New(state.Error)
 	}
 	state.Status = "received"
+	state.RawSHA256 = hex.EncodeToString(hash.Sum(nil))
 	return putState(dir, id, state)
+}
+func retryAfterValue(v string) bool {
+	if len(v) > 64 {
+		return false
+	}
+	if n, e := strconv.ParseUint(v, 10, 32); e == nil && n <= 604800 {
+		return true
+	}
+	_, e := http.ParseTime(v)
+	return e == nil
 }
 func httpHint(code int) string {
 	msg := map[int]string{400: "verify model capability, protocol and parameters", 401: "verify configured API key", 402: "verify gateway balance", 403: "verify model/channel permission", 404: "verify exact model mapping and route", 413: "reduce reference image size", 429: "rate limited; stop batch and inspect Retry-After", 500: "gateway error; inspect gateway request records", 502: "gateway upstream error", 503: "gateway unavailable"}[code]
@@ -502,6 +545,14 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 	if e != nil {
 		return s, errors.New("complete raw response not available")
 	}
+	if s.RawSHA256 != "" && digest(raw) != s.RawSHA256 {
+		s.Status = "integrity_failed"
+		s.Error = "saved response hash mismatch; refusing recovery"
+		_ = putState(dir, t.ID, s)
+		return s, errors.New(s.Error)
+	}
+	// Legacy responses have no recorded hash; establish one now without claiming historical integrity.
+	s.RawSHA256 = digest(raw)
 	sources, e := imageSources(raw, t.Plan.Protocol)
 	if e != nil {
 		s.Status = "needs_review"
@@ -509,16 +560,21 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 		_ = putState(dir, t.ID, s)
 		return s, e
 	}
+	previous := s.Artifacts
 	s.Artifacts = nil
 	s.Status = "completed"
 	s.Error = ""
 	for i, src := range sources {
 		nativeBase := filepath.Join(dir, t.ID, fmt.Sprintf("native-%02d", i+1))
 		var data []byte
-		for _, ext := range []string{"png", "jpg"} {
-			if d, e := readLimited(nativeBase+"."+ext, maxOutputImage); e == nil {
-				data = d
-				break
+		// For inline images the original response is authoritative, not mutable native files.
+		// Reuse a cached URL image only if a previous recovery recorded its hash.
+		if src.Encoded == "" && i < len(previous) && previous[i].NativeSHA256 != "" {
+			for _, ext := range []string{"png", "jpg"} {
+				if d, err := readLimited(nativeBase+"."+ext, maxOutputImage); err == nil && digest(d) == previous[i].NativeSHA256 {
+					data = d
+					break
+				}
 			}
 		}
 		if data == nil {
@@ -550,7 +606,7 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 		if e != nil {
 			s.Status = "needs_review"
 			s.Error = e.Error()
-			a = Artifact{File: filepath.ToSlash(filepath.Join(t.ID, fmt.Sprintf("native-%02d.%s", i+1, ext))), Format: in.Format, Width: in.Width, Height: in.Height, NativeWidth: in.Width, NativeHeight: in.Height, SHA256: digest(data), Bytes: len(data), Warnings: []string{"Original retained; requested final processing not completed."}}
+			a = Artifact{File: filepath.ToSlash(filepath.Join(t.ID, fmt.Sprintf("native-%02d.%s", i+1, ext))), Format: in.Format, Width: in.Width, Height: in.Height, NativeWidth: in.Width, NativeHeight: in.Height, SHA256: digest(data), NativeSHA256: digest(data), Bytes: len(data), Warnings: []string{"Original retained; requested final processing not completed."}}
 			s.Artifacts = append(s.Artifacts, a)
 			continue
 		}
@@ -561,6 +617,12 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 			break
 		}
 		a.File = filepath.ToSlash(filepath.Join(t.ID, name))
+		a.NativeSHA256 = digest(data)
+		if reason := nativeMismatch(t.Spec, t.Plan, in.Width, in.Height); reason != "" {
+			s.Status = "needs_review"
+			s.Error = reason
+			a.Warnings = append(a.Warnings, reason)
+		}
 		if (t.Spec.Background == "transparent" && !a.HasTransparency) || (t.Spec.Background == "opaque" && a.HasTransparency) {
 			s.Status = "needs_review"
 		}
@@ -589,19 +651,121 @@ func absRatio(w, h int, r float64) float64 {
 	}
 	return v
 }
-func planMatches(a, b RequestPlan) bool {
+func legacyPlanMatches(a, b RequestPlan) bool {
 	return a.Model == b.Model && a.Family == b.Family && a.Protocol == b.Protocol && a.URL == b.URL && a.NativeSize == b.NativeSize && a.TargetWidth == b.TargetWidth && a.TargetHeight == b.TargetHeight && a.Ratio == b.Ratio && a.Tier == b.Tier
 }
-func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly, continuePending bool, recoverUpscale ...bool) (JobReport, error) {
+func planMatches(a, b RequestPlan) bool {
+	return a.Fingerprint != "" && a.Fingerprint == b.Fingerprint && legacyPlanMatches(a, b)
+}
+
+// Inspect the current delivery without rewriting historical request state. Missing or
+// modified outputs are never counted as completed. Only local recovery may repair them.
+func effectiveState(dir string, t Task, s State) State {
+	if s.Status != "completed" {
+		if has([]string{"received", "in_flight"}, s.Status) {
+			raw, e := readLimited(rawPath(dir, t.ID), maxResponse)
+			if e == nil && (s.RawSHA256 == "" || digest(raw) == s.RawSHA256) {
+				s.Status = "recoverable"
+				s.Error = "response available; recover without another paid request"
+			} else if s.Status == "in_flight" && os.IsNotExist(e) {
+				s.Status = "unknown"
+				s.Error = "prior request outcome unknown; no automatic resend"
+			} else {
+				s.Status = "integrity_failed"
+				s.Error = "response missing or hash mismatch; no automatic resend"
+			}
+		}
+		return s
+	}
+	valid := len(s.Artifacts) > 0
+	for _, a := range s.Artifacts {
+		if !validArtifact(dir, t.ID, a) {
+			valid = false
+			break
+		}
+	}
+	if !valid {
+		s.Status = "integrity_failed"
+		s.Error = "completed artifact missing or hash mismatch"
+		if raw, e := readLimited(rawPath(dir, t.ID), maxResponse); e == nil && (s.RawSHA256 == "" || digest(raw) == s.RawSHA256) {
+			s.Status = "recoverable"
+			s.Error = "delivery missing or modified; stored response available; recover locally (move conflicting damaged files aside first)"
+		}
+		return s
+	}
+	for _, a := range s.Artifacts {
+		if reason := nativeMismatch(t.Spec, t.Plan, a.NativeWidth, a.NativeHeight); reason != "" {
+			s.Status = "needs_review"
+			s.Error = reason
+			return s
+		}
+	}
+	return s
+}
+func validArtifact(dir, id string, a Artifact) bool {
+	if !strings.HasPrefix(a.File, id+"/") || strings.Count(a.File, "/") != 1 || strings.Contains(a.File, "..") || strings.Contains(a.File, "\\") || a.SHA256 == "" {
+		return false
+	}
+	b, e := readLimited(filepath.Join(dir, filepath.FromSlash(a.File)), maxOutputImage)
+	return e == nil && digest(b) == a.SHA256
+}
+
+// An rc.1 pending task has no full historical fingerprint. A human must review the
+// existing manifest and explicitly adopt a freshly validated plan before any POST.
+func migrateLegacy(root, dir string, b Binding, c LocalConfig, r Registry) error {
+	unlock, e := lockJob(dir)
+	if e != nil {
+		return e
+	}
+	defer unlock()
 	m, e := loadJob(dir)
 	if e != nil {
-		return JobReport{}, e
+		return e
 	}
+	if m.SchemaVersion != 0 {
+		return errors.New("job already uses current schema")
+	}
+	for i, t := range m.Tasks {
+		s, e := readState(dir, t.ID)
+		if e != nil {
+			return e
+		}
+		if s.Status != "pending" {
+			continue
+		}
+		if _, e = os.Stat(rawPath(dir, t.ID)); !os.IsNotExist(e) {
+			continue
+		}
+		spec, e := taskSpec(dir, t)
+		if e != nil {
+			return e
+		}
+		p, e := makePlan(root, b, c, r, spec, true)
+		if e != nil {
+			return e
+		}
+		if !legacyPlanMatches(p, t.Plan) {
+			return errors.New("legacy plan route/size changed; migration refused")
+		}
+		p.Body = nil
+		p.Spec = Spec{}
+		p.Endpoint = Endpoint{}
+		p.ContentType = ""
+		m.Tasks[i].Plan = p
+	}
+	m.SchemaVersion = jobSchemaVersion
+	return writeJSON(filepath.Join(dir, "manifest.json"), m)
+}
+func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly, continuePending bool, recoverUpscale ...bool) (JobReport, error) {
 	unlock, e := lockJob(dir)
 	if e != nil {
 		return JobReport{}, e
 	}
 	defer unlock()
+	m, e := loadJob(dir)
+	if e != nil {
+		return JobReport{}, e
+	}
 	blocked := false
 	var stop error
 	for _, t := range m.Tasks {
@@ -613,22 +777,8 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 			stop = errors.New("cannot read task state; stop before sending")
 			break
 		}
-		if s.Status == "completed" {
-			valid := len(s.Artifacts) > 0
-			for _, a := range s.Artifacts {
-				if !strings.HasPrefix(a.File, t.ID+"/") || strings.Contains(a.File, "..") || strings.Contains(a.File, "\\") {
-					valid = false
-					break
-				}
-				bb, e := readLimited(filepath.Join(dir, filepath.FromSlash(a.File)), maxOutputImage)
-				if e != nil || digest(bb) != a.SHA256 {
-					valid = false
-					break
-				}
-			}
-			if valid {
-				continue
-			}
+		if s.Status == "completed" && effectiveState(dir, t, s).Status == "completed" {
+			continue
 		}
 		if _, e := os.Stat(rawPath(dir, t.ID)); e == nil {
 			_, e = recoverTask(dir, t, s, c)
@@ -671,6 +821,10 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 			stop = e
 			break
 		}
+		if t.Plan.Fingerprint == "" {
+			stop = errors.New("legacy pending task has no request fingerprint; review manifest and use migrate before resume")
+			break
+		}
 		if !planMatches(p, t.Plan) {
 			stop = errors.New("request plan changed; create a new job rather than modifying a pending approved plan")
 			break
@@ -704,13 +858,15 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 	return rep, nil
 }
 func reportJob(dir string, m Manifest) (JobReport, error) {
-	rep := JobReport{Job: dir, Total: len(m.Tasks)}
+	rep := JobReport{Job: dir, Total: len(m.Tasks), StatusCounts: map[string]int{}}
 	seen := map[string]bool{}
 	for _, t := range m.Tasks {
 		s, e := readState(dir, t.ID)
 		if e != nil {
 			return rep, e
 		}
+		s = effectiveState(dir, t, s)
+		rep.StatusCounts[s.Status]++
 		for i := range s.Artifacts {
 			a := &s.Artifacts[i]
 			a.Duplicate = seen[a.SHA256]
@@ -719,7 +875,7 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 		if s.Status == "completed" {
 			rep.Completed++
 		}
-		if s.Status == "needs_review" {
+		if has([]string{"needs_review", "recoverable", "integrity_failed"}, s.Status) {
 			rep.NeedsReview++
 		}
 		rep.Tasks = append(rep.Tasks, TaskReport{t.ID, t.Spec.Name, t.Plan.Model, t.Plan.Protocol, s})
@@ -735,8 +891,11 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 func contactSheet(dir string, r JobReport) (string, error) {
 	var paths []string
 	for _, t := range r.Tasks {
-		if len(t.State.Artifacts) > 0 {
-			paths = append(paths, t.State.Artifacts[0].File)
+		for _, a := range t.State.Artifacts {
+			if validArtifact(dir, t.ID, a) {
+				paths = append(paths, a.File)
+				break
+			}
 		}
 	}
 	if len(paths) == 0 {
