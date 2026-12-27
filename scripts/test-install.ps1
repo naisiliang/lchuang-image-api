@@ -25,16 +25,38 @@ try {
  & $installer -SkillsDir $skills -ApproveGateway -NonInteractive
  $binding=Get-Content -LiteralPath (Join-Path $target 'config-paths.json') -Raw | ConvertFrom-Json
  if($binding.ConfigTomlPath -ine $config -or $binding.AuthJsonPath -ine $auth -or $binding.ImageProvider -cne 'lchuang'){throw 'upgrade did not retain binding'}
- $independent=Join-Path $temp 'independent.json';$independentSkills=Join-Path $temp 'independent-skills'
+ $independentDir=Join-Path $temp ('independent '+[char]0x914D+[char]0x7F6E);[IO.Directory]::CreateDirectory($independentDir)|Out-Null
+ $independent=Join-Path $independentDir 'user config.json';$independentSkills=Join-Path $temp 'independent-skills'
  [IO.File]::WriteAllText($independent,'{"gateway":{"base_url":"https://independent.invalid/v1","api_key":"offline-independent-test"}}',[Text.UTF8Encoding]::new($false))
- & $installer -ConfigPath (Join-Path $temp 'independent-home\missing.toml') -SkillsDir $independentSkills -LocalConfigPath $independent -ApproveGateway -NonInteractive
+ $independentHash=(Get-FileHash -LiteralPath $independent -Algorithm SHA256).Hash
+ $missingCodex=Join-Path $temp 'independent-home\missing.toml'
+ Write-Host 'SMOKE: independent install with missing Codex files and explicit JSON source.'
+ & $installer -ConfigPath $missingCodex -SkillsDir $independentSkills -LocalConfigPath $independent -ApproveGateway -NonInteractive
  $independentTarget=Join-Path $independentSkills 'lchuang-image-api'
  $independentLocal=Join-Path $independentTarget 'config.local.json'
- if(-not (Test-Path -LiteralPath $independentLocal -PathType Leaf) -or (Get-FileHash -LiteralPath $independentLocal).Hash -ne (Get-FileHash -LiteralPath $independent).Hash){throw 'independent config not imported exactly'}
- $doctorOutput=& (Join-Path $independentTarget 'bin\lchuang-image.exe') doctor --skill-dir $independentTarget
- if($LASTEXITCODE -ne 0){throw 'independent install failed'}
- $doctor=$doctorOutput | Out-String | ConvertFrom-Json
- if($doctor.status -cne 'PASS' -or $doctor.network_request -ne $false -or @($doctor.gateways).Count -ne 2){throw 'independent doctor returned wrong status'}
- foreach($gateway in $doctor.gateways){if($gateway.base_url -cne 'https://independent.invalid/v1' -or $gateway.source -cne 'Skill config.local.json' -or $gateway.key_source -cne 'Skill config.local.json' -or -not $gateway.approved){throw 'independent gateway not used'}}
+ $independentExe=Join-Path $independentTarget 'bin\lchuang-image.exe'
+ function AssertIndependentInstall {
+  if(-not [IO.File]::Exists($independentLocal) -or (Get-FileHash -LiteralPath $independentLocal -Algorithm SHA256).Hash -ne $independentHash){throw 'independent config not imported exactly'}
+  $doctorOutput=& $independentExe doctor --skill-dir $independentTarget
+  if($LASTEXITCODE -ne 0){throw 'independent doctor failed'}
+  $doctor=$doctorOutput | Out-String | ConvertFrom-Json
+  if($doctor.status -cne 'PASS' -or $doctor.network_request -ne $false -or @($doctor.gateways).Count -ne 2){throw 'independent doctor returned wrong status'}
+  foreach($gateway in $doctor.gateways){if($gateway.base_url -cne 'https://independent.invalid/v1' -or $gateway.source -cne 'Skill config.local.json' -or $gateway.key_source -cne 'Skill config.local.json' -or -not $gateway.approved){throw 'independent gateway not used'}}
+ }
+ AssertIndependentInstall
+ Write-Host 'SMOKE: independent upgrade retains local JSON and missing Codex binding.'
+ & $installer -SkillsDir $independentSkills -ApproveGateway -NonInteractive
+ AssertIndependentInstall
+ Write-Host 'SMOKE: missing and invalid explicit JSON must not replace the installed skill.'
+ $badLocal=Join-Path $independentDir 'invalid.json'
+ [IO.File]::WriteAllText($badLocal,'{"gateway":{"base_url":"https://first.invalid/v1","base_url":"https://second.invalid/v1"}}',[Text.UTF8Encoding]::new($false))
+ foreach($bad in @((Join-Path $independentDir 'missing.json'),$badLocal)){
+  $failed=$false
+  try{& $installer -SkillsDir $independentSkills -LocalConfigPath $bad -ApproveGateway -NonInteractive}catch{$failed=$true}
+  if(-not $failed){throw 'bad explicit config did not abort'}
+  AssertIndependentInstall
+ }
+ if((Get-FileHash -LiteralPath $independent -Algorithm SHA256).Hash -ne $independentHash){throw 'independent source changed'}
+ if((Get-FileHash -LiteralPath $config).Hash -ne $cfgHash -or (Get-FileHash -LiteralPath $auth).Hash -ne $authHash){throw 'installer changed Codex credentials/config'}
  Write-Host 'WINDOWS INSTALL SMOKE: PASS'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}

@@ -220,7 +220,14 @@ func loadLocal(root string) (LocalConfig, error) {
 	if e != nil {
 		return c, errors.New("cannot read config.local.json")
 	}
-	if e = strictJSON(b, &c); e != nil {
+	return parseLocal(b)
+}
+
+// The explicit installation import uses the same strict validation as runtime
+// loading. It must never treat a missing source file as an empty configuration.
+func parseLocal(b []byte) (LocalConfig, error) {
+	var c LocalConfig
+	if e := strictJSON(b, &c); e != nil {
 		return c, errors.New("invalid config.local.json (details suppressed to protect credentials)")
 	}
 	for k := range c.Providers {

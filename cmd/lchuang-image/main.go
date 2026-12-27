@@ -94,7 +94,7 @@ func execute(args []string) error {
 	root := f.String("skill-dir", skillRoot(), "actual installed skill directory")
 	var spec Spec
 	var imgs repeatFlag
-	var promptFile, out, planFile, job, task, configPath, authPath, provider, family string
+	var promptFile, out, planFile, job, task, configPath, authPath, provider, family, localConfigPath string
 	var n int
 	var yes, unapproved, cont, recoverUpscale bool
 	switch cmd {
@@ -102,6 +102,7 @@ func execute(args []string) error {
 		f.StringVar(&configPath, "config", "", "Codex config.toml path or directory")
 		f.StringVar(&authPath, "auth", "", "Codex auth.json path")
 		f.StringVar(&provider, "image-provider", "", "explicit configured provider; empty follows active configuration")
+		f.StringVar(&localConfigPath, "local-config", "", "installer-only: validate and import an explicit local JSON file after gateway approval")
 		f.BoolVar(&yes, "yes", false, "explicit human approval of displayed gateway(s), for scripted installation only")
 	case "doctor":
 		f.BoolVar(&unapproved, "unapproved", false, "show candidate gateways without approving")
@@ -181,9 +182,34 @@ func execute(args []string) error {
 	if e != nil {
 		return e
 	}
-	c, e := loadLocal(*root)
-	if e != nil {
-		return e
+	var c LocalConfig
+	var importBytes []byte
+	importRequested := false
+	if cmd == "bind" {
+		f.Visit(func(fl *flag.Flag) {
+			if fl.Name == "local-config" {
+				importRequested = true
+			}
+		})
+	}
+	if importRequested {
+		if strings.TrimSpace(localConfigPath) == "" {
+			return errors.New("explicit local configuration path is empty")
+		}
+		importBytes, e = readLimited(localConfigPath, maxConfig)
+		if e != nil {
+			return errors.New("cannot read explicitly selected local configuration; no fallback attempted")
+		}
+		c, e = parseLocal(importBytes)
+		if e != nil {
+			return e
+		}
+		fmt.Fprintln(os.Stderr, "CONFIG_IMPORT: validated explicit local JSON (credentials hidden; no network)")
+	} else {
+		c, e = loadLocal(*root)
+		if e != nil {
+			return e
+		}
 	}
 	if cmd == "bind" {
 		if configPath != "" {
@@ -219,6 +245,13 @@ func execute(args []string) error {
 		}
 		for _, ep := range eps {
 			b.Approved[ep.Family] = ep.URL
+		}
+		// Installers call bind in an isolated staging directory. Import the exact
+		// approved bytes, not a reserialization, and only after approval.
+		if importRequested {
+			if e = writeAtomic(filepath.Join(*root, "config.local.json"), importBytes); e != nil {
+				return errors.New("cannot persist approved local configuration in skill directory")
+			}
 		}
 		if e = writeJSON(filepath.Join(*root, "config-paths.json"), b); e != nil {
 			return e

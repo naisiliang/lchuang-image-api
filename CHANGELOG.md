@@ -2,7 +2,9 @@
 
 ## 3.0.0-rc.2 — stability release candidate
 
-- Windows release repair before first rc.2 publication: explicitly select the staged/installed skill directory for bind/doctor, verify independent configuration import byte-for-byte, and assert both gateways use the independent configuration in installer CI. Keep all release gates enabled.
+- Harden independent Windows installation: the core validates and imports an explicitly selected JSON file after approval; missing or invalid input fails without falling back. Verify exact imported bytes before replacement and after installation. Preserve the existing config on upgrades. Windows CI tests the checksummed extracted release archive in both PowerShell 5.1 and 7; publish remains gated on all checks.
+
+- Earlier Windows release repair: explicitly select the staged/installed skill directory for bind/doctor, verify imported bytes, and assert both gateways use the independent configuration in installer CI.
 
 - Validate native resolution/ratio separately from final local delivery; reject false completion when native tier is too small; explicit tier no longer overwritten by exact target size.
 - Independent job schema, rc.1 local response recovery, explicit no-network migration of legacy unsent tasks; deterministic full request fingerprints including multipart content and reference hashes, excluding credentials.

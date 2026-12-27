@@ -8,6 +8,7 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -28,4 +29,15 @@ jobs:
         shell: powershell
         run: |
           python scripts/package.py --arch amd64
-          & '.\scripts\test-install.ps1' -Stage '.\build\windows-amd64'
+          $version = (Get-Content -LiteralPath '.\skill\lchuang-image-api\VERSION' -Raw).Trim()
+          $zip = ".\dist\lchuang-image-api-v${version}-windows-amd64.zip"
+          $expected = ((Get-Content -LiteralPath ($zip + '.sha256') -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $expected) { throw 'Release ZIP checksum mismatch' }
+          $expanded = Join-Path $PWD 'build\smoke-expanded-amd64'
+          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
+          & '.\scripts\test-install.ps1' -Stage $expanded
+      - name: Windows PowerShell 7 archive smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & '.\scripts\test-install.ps1' -Stage '.\build\smoke-expanded-amd64'

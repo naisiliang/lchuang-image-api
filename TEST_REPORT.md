@@ -1,5 +1,14 @@
 # v3.0.0-rc.2 验收记录
 
+## 2026-12-28 Windows 发布修复复验
+
+- 本地 Linux / Go 1.23.2：全量 `go test -count=1 -v ./...` 共 85 个 PASS 条目（含父级、子测试及辅助入口）；`go vet ./...`、`go test -race -count=1 ./...` 通过；语句覆盖率 71.9%。
+- 保留上一轮独立配置 CLI 测试，纳入经复核的 16 个末级回归用例；新增明确指定本地 JSON 的 CLI 导入测试：中文/空格路径、BOM/CRLF、缺失 Codex 文件、缺失/重复 JSON、未授权拒绝、原始字节保存及重新绑定。
+- Windows x64/ARM64 交叉编译与 ZIP 校验通过。新增 Windows CI 从已校验的 ZIP 解压执行 PowerShell 5.1/7 安装、独立配置升级、失败回滚测试；远程执行结果以 GitHub Actions 为准。当前本地没有 Windows/PowerShell 环境，未将交叉编译当作 Windows 安装成功。
+- rc.1 用户验收曾成功调用 GPT Image 与 Gemini 各一次；该证据不替代 rc.2 的真实渠道验收。本次没有发送真实付费请求。
+
+以下为较早的 rc.2 验收基线，保留作为历史记录。
+
 日期：2026-12-27。本地 Linux x86-64，Go 1.23.2。基于 GitHub rc.1 `8ba9891501abf052b1c33f6181f09141da9de008`，37 个文件哈希一致的源码进行开发。没有使用真实 API Key 或真实付费图片接口。
 
 ## 本地测试
