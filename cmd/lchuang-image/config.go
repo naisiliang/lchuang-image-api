@@ -746,6 +746,11 @@ func resolveEndpoint(b Binding, c LocalConfig, family string, requireApproved bo
 	var ce Endpoint
 	var e error
 	needCodex := g.BaseURL == "" || (g.APIKey == "" && g.APIKeyEnv == "")
+	if os.Getenv("LCHUANG_INSTALL_DIAGNOSTICS") == "1" {
+		fmt.Fprintf(os.Stderr, "DIAG resolve family=%s common_url=%t common_key=%t common_env=%t family_override=%t effective_url=%t effective_key=%t effective_env=%t need_codex=%t\n",
+			family, c.Gateway.BaseURL != "", c.Gateway.APIKey != "", c.Gateway.APIKeyEnv != "", c.Providers[family] != (Gateway{}), g.BaseURL != "", g.APIKey != "", g.APIKeyEnv != "", needCodex)
+	}
+
 	if needCodex {
 		ce, e = codexEndpoint(b, c.Security.AllowHTTPLoopback, g.APIKey == "" && g.APIKeyEnv == "")
 		if e != nil {

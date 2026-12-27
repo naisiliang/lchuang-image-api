@@ -1,0 +1,43 @@
+name: Windows bind diagnostics (no release)
+on:
+  push:
+    branches: ['diagnostics/rc2-windows-bind']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+      - name: Compile unmodified baseline and diagnostic executable
+        shell: powershell
+        run: |
+          git worktree add --detach ../bind-baseline e7a3b284ed64ac4709fd77bdd9f4ce8465883326
+          Push-Location ../bind-baseline
+          go build -o ../baseline-bind.exe ./cmd/lchuang-image
+          if ($LASTEXITCODE -ne 0) { throw 'baseline build failed' }
+          Pop-Location
+          python scripts/package.py --arch amd64
+          if ($LASTEXITCODE -ne 0) { throw 'diagnostic package build failed' }
+      - name: Baseline direct executable, offline
+        id: baseline
+        shell: ${{ matrix.shell }}
+        run: |
+          & ./scripts/diagnose-windows-bind.ps1 -Exe ../baseline-bind.exe -Label baseline
+      - name: Instrumented direct executable and isolated installer
+        if: always() && steps.baseline.outcome != 'skipped'
+        shell: ${{ matrix.shell }}
+        run: |
+          & ./scripts/diagnose-windows-bind.ps1 -Exe ./build/windows-amd64/lchuang-image-api/bin/lchuang-image.exe -Label diagnostic -Stage ./build/windows-amd64

@@ -205,6 +205,9 @@ func execute(args []string) error {
 			return e
 		}
 		fmt.Fprintln(os.Stderr, "CONFIG_IMPORT: validated explicit local JSON (credentials hidden; no network)")
+		if os.Getenv("LCHUANG_INSTALL_DIAGNOSTICS") == "1" {
+			fmt.Fprintf(os.Stderr, "DIAG import bytes=%d common_url=%t common_key=%t common_env=%t provider_count=%d\n", len(importBytes), c.Gateway.BaseURL != "", c.Gateway.APIKey != "", c.Gateway.APIKeyEnv != "", len(c.Providers))
+		}
 	} else {
 		c, e = loadLocal(*root)
 		if e != nil {
