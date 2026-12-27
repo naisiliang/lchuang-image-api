@@ -1,18 +1,13 @@
-name: Windows bind diagnostics (no release)
+name: Windows bind diagnostics
 on:
   push:
-    branches: ['diagnostics/rc2-windows-bind']
-  workflow_dispatch:
+    branches:
+      - diagnostics/rc2-windows-bind
 permissions:
   contents: read
 jobs:
   diagnose:
     runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,23 +16,31 @@ jobs:
         with:
           go-version: 'stable'
           cache: false
-      - name: Compile unmodified baseline and diagnostic executable
+      - name: Build baseline and diagnostic EXE
         shell: powershell
         run: |
           git worktree add --detach ../bind-baseline e7a3b284ed64ac4709fd77bdd9f4ce8465883326
+          if ($LASTEXITCODE -ne 0) { throw 'baseline checkout failed' }
           Push-Location ../bind-baseline
           go build -o ../baseline-bind.exe ./cmd/lchuang-image
           if ($LASTEXITCODE -ne 0) { throw 'baseline build failed' }
           Pop-Location
           python scripts/package.py --arch amd64
           if ($LASTEXITCODE -ne 0) { throw 'diagnostic package build failed' }
-      - name: Baseline direct executable, offline
-        id: baseline
-        shell: ${{ matrix.shell }}
+      - name: Baseline Windows PowerShell
+        shell: powershell
         run: |
           & ./scripts/diagnose-windows-bind.ps1 -Exe ../baseline-bind.exe -Label baseline
-      - name: Instrumented direct executable and isolated installer
-        if: always() && steps.baseline.outcome != 'skipped'
-        shell: ${{ matrix.shell }}
+          if ($LASTEXITCODE -ne 0) { throw 'baseline bind probe failed' }
+      - name: Diagnostic Windows PowerShell
+        if: always()
+        shell: powershell
         run: |
           & ./scripts/diagnose-windows-bind.ps1 -Exe ./build/windows-amd64/lchuang-image-api/bin/lchuang-image.exe -Label diagnostic -Stage ./build/windows-amd64
+          if ($LASTEXITCODE -ne 0) { throw 'diagnostic bind probe failed' }
+      - name: Diagnostic PowerShell 7
+        if: always()
+        shell: pwsh
+        run: |
+          & ./scripts/diagnose-windows-bind.ps1 -Exe ./build/windows-amd64/lchuang-image-api/bin/lchuang-image.exe -Label diagnostic-pwsh -Stage ./build/windows-amd64
+          if ($LASTEXITCODE -ne 0) { throw 'diagnostic bind probe failed' }
