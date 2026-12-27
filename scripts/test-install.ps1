@@ -28,6 +28,13 @@ try {
  $independent=Join-Path $temp 'independent.json';$independentSkills=Join-Path $temp 'independent-skills'
  [IO.File]::WriteAllText($independent,'{"gateway":{"base_url":"https://independent.invalid/v1","api_key":"offline-independent-test"}}',[Text.UTF8Encoding]::new($false))
  & $installer -ConfigPath (Join-Path $temp 'independent-home\missing.toml') -SkillsDir $independentSkills -LocalConfigPath $independent -ApproveGateway -NonInteractive
- & (Join-Path $independentSkills 'lchuang-image-api\bin\lchuang-image.exe') doctor;if($LASTEXITCODE -ne 0){throw 'independent install failed'}
+ $independentTarget=Join-Path $independentSkills 'lchuang-image-api'
+ $independentLocal=Join-Path $independentTarget 'config.local.json'
+ if(-not (Test-Path -LiteralPath $independentLocal -PathType Leaf) -or (Get-FileHash -LiteralPath $independentLocal).Hash -ne (Get-FileHash -LiteralPath $independent).Hash){throw 'independent config not imported exactly'}
+ $doctorOutput=& (Join-Path $independentTarget 'bin\lchuang-image.exe') doctor --skill-dir $independentTarget
+ if($LASTEXITCODE -ne 0){throw 'independent install failed'}
+ $doctor=$doctorOutput | Out-String | ConvertFrom-Json
+ if($doctor.status -cne 'PASS' -or $doctor.network_request -ne $false -or @($doctor.gateways).Count -ne 2){throw 'independent doctor returned wrong status'}
+ foreach($gateway in $doctor.gateways){if($gateway.base_url -cne 'https://independent.invalid/v1' -or $gateway.source -cne 'Skill config.local.json' -or $gateway.key_source -cne 'Skill config.local.json' -or -not $gateway.approved){throw 'independent gateway not used'}}
  Write-Host 'WINDOWS INSTALL SMOKE: PASS'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}

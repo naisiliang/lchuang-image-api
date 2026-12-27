@@ -400,3 +400,51 @@ func TestRC2RejectDuplicateJSON(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the independent-config installation path with missing Codex files,
+// an explicit staged skill directory, and no network or real credentials.
+func TestRC2IndependentInstallCLI(t *testing.T) {
+	root, b, _, _ := rootFixture(t, "https://relay.example/v1")
+	if err := os.RemoveAll(filepath.Dir(b.ConfigPath)); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(root, "config.local.json")
+	const key = "offline-independent-test"
+	writeTest(t, local, []byte(`{"gateway":{"base_url":"https://independent.invalid/v1","api_key":"offline-independent-test"}}`))
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := func(args ...string) ([]byte, error) {
+		cmd := exec.Command(self, append([]string{"-test.run=^TestRC2CLIHelper$", "--"}, args...)...)
+		cmd.Env = append(os.Environ(), "LCHUANG_RC2_CLI_HELPER=1", "GORACE=atexit_sleep_ms=0")
+		return cmd.Output()
+	}
+	raw, err := cli("bind", "--skill-dir", root, "--config", b.ConfigPath, "--auth", b.AuthPath, "--yes")
+	if err != nil || !bytes.Contains(raw, []byte("BIND: PASS")) || bytes.Contains(raw, []byte(key)) {
+		t.Fatal("independent bind failed", err)
+	}
+	raw, err = cli("doctor", "--skill-dir", root)
+	if err != nil || bytes.Contains(raw, []byte(key)) {
+		t.Fatal("independent doctor failed", err)
+	}
+	var rep struct {
+		Status   string     `json:"status"`
+		Network  bool       `json:"network_request"`
+		Gateways []Endpoint `json:"gateways"`
+	}
+	if err = json.Unmarshal(raw, &rep); err != nil || rep.Status != "PASS" || rep.Network || len(rep.Gateways) != 2 {
+		t.Fatal("invalid doctor report", err)
+	}
+	for _, ep := range rep.Gateways {
+		if ep.URL != "https://independent.invalid/v1" || ep.Source != "Skill config.local.json" || ep.KeySource != "Skill config.local.json" || !ep.Approved {
+			t.Fatal("wrong gateway selection")
+		}
+	}
+	if err = os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cli("doctor", "--skill-dir", root); err == nil {
+		t.Fatal("missing independent config did not fail closed")
+	}
+}

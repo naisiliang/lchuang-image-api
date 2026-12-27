@@ -2,6 +2,8 @@
 
 ## 3.0.0-rc.2 — stability release candidate
 
+- Windows release repair before first rc.2 publication: explicitly select the staged/installed skill directory for bind/doctor, verify independent configuration import byte-for-byte, and assert both gateways use the independent configuration in installer CI. Keep all release gates enabled.
+
 - Validate native resolution/ratio separately from final local delivery; reject false completion when native tier is too small; explicit tier no longer overwritten by exact target size.
 - Independent job schema, rc.1 local response recovery, explicit no-network migration of legacy unsent tasks; deterministic full request fingerprints including multipart content and reference hashes, excluding credentials.
 - Preserve explicit false/empty batch overrides; reject null, duplicate and unknown fields.
