@@ -1,0 +1,16 @@
+/dist/
+/build/
+/skill/lchuang-image-api/bin/
+**/config.local.json
+**/config.local.toml
+**/config-paths.json
+**/auth.json
+**/user-models.json
+**/.env
+**/.env.*
+**/outputs/
+**/skill-backups/
+*.exe
+*.zip
+*.pyc
+**/__pycache__/
