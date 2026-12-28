@@ -44,3 +44,28 @@ jobs:
         run: |
           & ./scripts/diagnose-windows-bind.ps1 -Exe ./build/windows-amd64/lchuang-image-api/bin/lchuang-image.exe -Label diagnostic-pwsh -Stage ./build/windows-amd64
           if ($LASTEXITCODE -ne 0) { throw 'diagnostic bind probe failed' }
+      - name: Expand exact diagnostic release ZIP
+        shell: powershell
+        run: |
+          $version = (Get-Content -LiteralPath './skill/lchuang-image-api/VERSION' -Raw).Trim()
+          $zip = "./dist/lchuang-image-api-v${version}-windows-amd64.zip"
+          $expected = ((Get-Content -LiteralPath ($zip + '.sha256') -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $expected) { throw 'Release ZIP checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath './build/smoke-expanded-amd64' -Force
+          $a = (Get-FileHash -LiteralPath './build/windows-amd64/lchuang-image-api/bin/lchuang-image.exe').Hash
+          $b = (Get-FileHash -LiteralPath './build/smoke-expanded-amd64/lchuang-image-api/bin/lchuang-image.exe').Hash
+          if ($a -ne $b) { throw 'Expanded binary differs from tested binary' }
+          Write-Host "DIAG expanded EXE SHA256=$b"
+      - name: Exact full installation sequence PowerShell 5.1
+        shell: powershell
+        env:
+          LCHUANG_INSTALL_DIAGNOSTICS: '1'
+        run: |
+          & './scripts/test-install.ps1' -Stage './build/smoke-expanded-amd64'
+      - name: Exact full installation sequence PowerShell 7
+        if: always()
+        shell: pwsh
+        env:
+          LCHUANG_INSTALL_DIAGNOSTICS: '1'
+        run: |
+          & './scripts/test-install.ps1' -Stage './build/smoke-expanded-amd64'

@@ -31,6 +31,10 @@ try {
  $independentHash=(Get-FileHash -LiteralPath $independent -Algorithm SHA256).Hash
  $missingCodex=Join-Path $temp 'independent-home\missing.toml'
  Write-Host 'SMOKE: independent install with missing Codex files and explicit JSON source.'
+ $parsedIndependent=Get-Content -LiteralPath $independent -Raw -Encoding UTF8 | ConvertFrom-Json
+ Write-Host "DIAG full sequence fixture bytes=$((Get-Item -LiteralPath $independent).Length) common_url=$([bool]$parsedIndependent.gateway.base_url) common_key=$([bool]$parsedIndependent.gateway.api_key)"
+ if(-not $parsedIndependent.gateway.base_url -or -not $parsedIndependent.gateway.api_key){throw 'Independent test fixture is incomplete before installer invocation'}
+
  & $installer -ConfigPath $missingCodex -SkillsDir $independentSkills -LocalConfigPath $independent -ApproveGateway -NonInteractive
  $independentTarget=Join-Path $independentSkills 'lchuang-image-api'
  $independentLocal=Join-Path $independentTarget 'config.local.json'
