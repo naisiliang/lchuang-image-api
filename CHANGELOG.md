@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.0-rc.3 — response reliability candidate
+
+- Journal response headers and phase timings before consuming the response body. Keep bounded private partial response files, distinguish read, cap and storage errors, record observed bytes and SHA-256, and never treat incomplete transport as a delivered image.
+- Verify complete response markers and hashes before local promotion/recovery; no automatic paid resend. Explicit unknown count, reconciliation guidance and stronger pending-state guards. Keep rc.2/legacy job recovery; no model routing or request fingerprint change.
+- Exercise truncated HTTP 200, timeout, declared/body caps, simulated write failure, abrupt process kill, cross-process locking, verified recovery and legacy jobs using local fixtures only.
+- Avoid redundant full image decoding in unchanged delivery and contact sheets; synthetic 4K/8K unchanged image checks. Keep existing supported raster formats and pixel bounds.
+- Add on-demand commercial product series and safe recovery guides. Production quality, live rc.3 gateway and platform checks remain separate release gates.
+
 ## 3.0.0-rc.2 — stability release candidate
 
 - Fix Windows PowerShell 5.1 upgrades of non-ASCII Codex paths: read Go-generated UTF-8 binding JSON explicitly as UTF-8. Verified original and process-isolated full archive installation sequences on PowerShell 5.1 and 7 (diagnostic run 52246166933). Keep Unicode path and independent gateway regressions in the release gate.

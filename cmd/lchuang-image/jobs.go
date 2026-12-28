@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,14 +41,15 @@ type Manifest struct {
 	Tasks         []Task `json:"tasks"`
 }
 type State struct {
-	Status     string     `json:"status"`
-	Updated    string     `json:"updated"`
-	HTTPStatus int        `json:"http_status,omitempty"`
-	RequestID  string     `json:"request_id,omitempty"`
-	RawSHA256  string     `json:"raw_sha256,omitempty"`
-	RetryAfter string     `json:"retry_after,omitempty"`
-	Error      string     `json:"error,omitempty"`
-	Artifacts  []Artifact `json:"artifacts,omitempty"`
+	Status     string            `json:"status"`
+	Updated    string            `json:"updated"`
+	HTTPStatus int               `json:"http_status,omitempty"`
+	RequestID  string            `json:"request_id,omitempty"`
+	RawSHA256  string            `json:"raw_sha256,omitempty"`
+	RetryAfter string            `json:"retry_after,omitempty"`
+	Error      string            `json:"error,omitempty"`
+	Artifacts  []Artifact        `json:"artifacts,omitempty"`
+	Response   *ResponseEvidence `json:"response_evidence,omitempty"`
 }
 type JobReport struct {
 	Job          string         `json:"job"`
@@ -58,6 +57,7 @@ type JobReport struct {
 	Completed    int            `json:"completed"`
 	NeedsReview  int            `json:"needs_review"`
 	StatusCounts map[string]int `json:"status_counts"`
+	Unknown      int            `json:"unknown"`
 	Tasks        []TaskReport   `json:"tasks"`
 	ContactSheet string         `json:"contact_sheet,omitempty"`
 }
@@ -388,8 +388,12 @@ func receive(dir, id string, p RequestPlan, timeout int) error {
 	if e := writeProbe(filepath.Join(dir, id)); e != nil {
 		return e
 	}
-	if _, e := os.Stat(rawPath(dir, id)); !os.IsNotExist(e) {
-		return errors.New("raw response already exists; recover instead of resending")
+	if _, e := os.Lstat(rawPath(dir, id)); !os.IsNotExist(e) || hasPartial(dir, id) {
+		return errors.New("raw or partial response already exists; recover or reconcile instead of resending")
+	}
+	prior, e := readState(dir, id)
+	if e != nil || prior.Status != "pending" || prior.Response != nil || prior.HTTPStatus != 0 || prior.RawSHA256 != "" || prior.RequestID != "" {
+		return errors.New("task is not verifiably pending; no resend")
 	}
 	req, e := http.NewRequest("POST", p.URL, bytes.NewReader(p.Body))
 	if e != nil {
@@ -406,68 +410,93 @@ func receive(dir, id string, p RequestPlan, timeout int) error {
 	if p.Protocol == "gemini-interactions" {
 		req.Header.Set("Api-Revision", p.Endpoint.Revision)
 	}
-	if e = putState(dir, id, State{Status: "in_flight"}); e != nil {
+	start := time.Now()
+	state := State{Status: "in_flight", Response: &ResponseEvidence{Started: start.UTC().Format(time.RFC3339Nano)}}
+	if e = putState(dir, id, state); e != nil {
 		return errors.New("cannot journal request before sending")
 	}
 	cl := apiClient(timeout)
 	defer cl.CloseIdleConnections()
 	res, e := cl.Do(req)
 	if e != nil {
-		_ = putState(dir, id, State{Status: "unknown", Error: "network failed or timed out; billing/result unknown; no retry"})
-		return errors.New("request outcome unknown; no automatic retry")
+		return receiveFailure(dir, id, state, networkCode(e, "request"), "request failed before response headers", start)
 	}
 	defer res.Body.Close()
-	rid := res.Header.Get("x-request-id")
-	if !safeRequestID.MatchString(rid) || strings.Contains(rid, p.Endpoint.Key) {
-		rid = ""
+	headers := time.Now()
+	state.HTTPStatus = res.StatusCode
+	state.Response.HeadersAt = headers.UTC().Format(time.RFC3339Nano)
+	state.Response.HeaderMS = headers.Sub(start).Milliseconds()
+	if res.ContentLength >= 0 {
+		n := res.ContentLength
+		state.Response.DeclaredBytes = &n
 	}
-	state := State{Status: "unknown", HTTPStatus: res.StatusCode, RequestID: rid}
-	if v := strings.TrimSpace(res.Header.Get("Retry-After")); v != "" {
-		// Only retain valid standard values, never arbitrary gateway text.
-		if retryAfterValue(v) {
-			state.RetryAfter = v
-		}
+	rid := res.Header.Get("x-request-id")
+	if safeRequestID.MatchString(rid) && !strings.Contains(rid, p.Endpoint.Key) {
+		state.RequestID = rid
+	}
+	if v := strings.TrimSpace(res.Header.Get("Retry-After")); retryAfterValue(v) && !strings.Contains(v, p.Endpoint.Key) {
+		state.RetryAfter = v
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		state.Status = "http_error"
 		state.Error = httpHint(res.StatusCode)
-		_ = putState(dir, id, state)
+		state.Response.ErrorCode = "http_status"
+		state.Response.ReceiveMS = time.Since(start).Milliseconds()
+		if e = putState(dir, id, state); e != nil {
+			return errors.New("cannot journal HTTP error; no resend")
+		}
 		return errors.New(state.Error)
+	}
+	// Persist safe header metadata BEFORE reading any response bytes.
+	if e = putState(dir, id, state); e != nil {
+		return errors.New("cannot journal response headers; no resend")
 	}
 	if res.ContentLength > maxResponse {
-		state.Error = "response declared above 128 MiB; outcome may have been billed"
-		_ = putState(dir, id, state)
-		return errors.New(state.Error)
+		return receiveFailure(dir, id, state, "declared_response_too_large", "response declared above 128 MiB", start)
 	}
-	file, e := os.CreateTemp(filepath.Join(dir, id), ".response-part-")
+	file, e := os.OpenFile(partialPath(dir, id), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if e != nil {
-		state.Error = "response storage failed; request may have been billed"
-		_ = putState(dir, id, state)
-		return errors.New(state.Error)
+		return receiveFailure(dir, id, state, "storage_open_failed", "response storage failed", start)
 	}
-	tmp := file.Name()
-	defer os.Remove(tmp)
-	hash := sha256.New()
-	n, e := io.Copy(io.MultiWriter(file, hash), io.LimitReader(res.Body, maxResponse+1))
-	if e == nil && n <= maxResponse {
-		e = file.Sync()
+	bodyStart := time.Now()
+	hash, code := copyBoundedResponse(file, res.Body, maxResponse, state.Response)
+	state.Response.BodyMS = time.Since(bodyStart).Milliseconds()
+	state.Response.PartialSHA256 = hash
+	state.Response.CopyErrorCode = code
+	syncStart := time.Now()
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	state.Response.SyncCloseMS = time.Since(syncStart).Milliseconds()
+	if syncErr != nil {
+		return receiveFailure(dir, id, state, "storage_sync_failed", "response sync failed", start)
 	}
-	ce := file.Close()
-	if e == nil {
-		e = ce
+	if closeErr != nil {
+		return receiveFailure(dir, id, state, "storage_close_failed", "response close failed", start)
 	}
-	if e != nil || n > maxResponse {
-		state.Error = "response interrupted or exceeded cap; no retry"
-		_ = putState(dir, id, state)
-		return errors.New(state.Error)
+	if code != "" {
+		return receiveFailure(dir, id, state, code, "response not complete ("+code+")", start)
 	}
-	if e = os.Rename(tmp, rawPath(dir, id)); e != nil {
-		state.Error = "cannot commit response to disk; no retry"
-		_ = putState(dir, id, state)
-		return errors.New(state.Error)
+	if res.ContentLength >= 0 && state.Response.ReadBytes != res.ContentLength {
+		return receiveFailure(dir, id, state, "body_length_mismatch", "response length mismatch", start)
+	}
+	if state.Response.StoredBytes == 0 {
+		return receiveFailure(dir, id, state, "body_empty", "empty response", start)
+	}
+	// Journal completeness before rename so a crash between the two is recoverable.
+	state.RawSHA256 = hash
+	state.Response.BodyComplete = true
+	state.Response.ReceiveMS = time.Since(start).Milliseconds()
+	if e = putState(dir, id, state); e != nil {
+		return errors.New("cannot journal complete response; no resend")
+	}
+	commitStart := time.Now()
+	if e = promotePartial(dir, id, state); e != nil {
+		state.Response.CommitMS = time.Since(commitStart).Milliseconds()
+		return receiveFailure(dir, id, state, "storage_commit_failed", "cannot commit response to disk", start)
 	}
 	state.Status = "received"
-	state.RawSHA256 = hex.EncodeToString(hash.Sum(nil))
+	state.Response.CommitMS = time.Since(commitStart).Milliseconds()
+	state.Response.ReceiveMS = time.Since(start).Milliseconds()
 	return putState(dir, id, state)
 }
 func retryAfterValue(v string) bool {
@@ -541,6 +570,24 @@ func saveNoOverwriteOrSame(path string, b []byte) error {
 	return e
 }
 func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
+	processingStart := time.Now()
+	// rc.3 never creates response.json without a completion marker. Legacy
+	// rc.1/rc.2 states have no response_evidence and retain their recovery path.
+	if s.Response != nil && !s.Response.BodyComplete {
+		if _, e := os.Lstat(rawPath(dir, t.ID)); e == nil {
+			s.Status = "integrity_failed"
+			s.Error = "response has no verified transport completion marker; no resend"
+			if e = putState(dir, t.ID, s); e != nil {
+				return s, e
+			}
+			return s, errors.New(s.Error)
+		}
+	}
+	if _, e := os.Stat(rawPath(dir, t.ID)); os.IsNotExist(e) && verifiedPartial(dir, t.ID, s) {
+		if e = promotePartial(dir, t.ID, s); e != nil {
+			return s, e
+		}
+	}
 	raw, e := readLimited(rawPath(dir, t.ID), maxResponse)
 	if e != nil {
 		return s, errors.New("complete raw response not available")
@@ -557,6 +604,9 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 	if e != nil {
 		s.Status = "needs_review"
 		s.Error = e.Error()
+		if s.Response != nil {
+			s.Response.ProcessingMS = time.Since(processingStart).Milliseconds()
+		}
 		_ = putState(dir, t.ID, s)
 		return s, e
 	}
@@ -587,7 +637,7 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 			s.Error = e.Error()
 			break
 		}
-		in, e := inspectImage(data)
+		in, decoded, e := decodeVerified(data)
 		if e != nil {
 			s.Status = "needs_review"
 			s.Error = e.Error()
@@ -602,7 +652,7 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 			s.Error = "native image storage failed"
 			break
 		}
-		out, a, e := processImage(in, t.Spec, t.Plan)
+		out, a, e := processVerifiedImage(in, decoded, t.Spec, t.Plan)
 		if e != nil {
 			s.Status = "needs_review"
 			s.Error = e.Error()
@@ -636,6 +686,9 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 			s.Artifacts[i].Warnings = append(s.Artifacts[i].Warnings, "Gateway returned multiple images from a single-image request.")
 		}
 	}
+	if s.Response != nil {
+		s.Response.ProcessingMS = time.Since(processingStart).Milliseconds()
+	}
 	if e = putState(dir, t.ID, s); e != nil {
 		return s, e
 	}
@@ -661,13 +714,40 @@ func planMatches(a, b RequestPlan) bool {
 // Inspect the current delivery without rewriting historical request state. Missing or
 // modified outputs are never counted as completed. Only local recovery may repair them.
 func effectiveState(dir string, t Task, s State) State {
+	// A killed process may not have journaled its last byte count. Report the
+	// observed file size separately; it is not a verified transport completion.
+	if s.Response != nil {
+		ev := *s.Response
+		if info, e := os.Lstat(partialPath(dir, t.ID)); e == nil && info.Mode().IsRegular() {
+			n := info.Size()
+			ev.PartialOnDiskBytes = &n
+		}
+		s.Response = &ev
+	}
 	if s.Status != "completed" {
-		if has([]string{"received", "in_flight"}, s.Status) {
+		if verifiedPartial(dir, t.ID, s) {
+			s.Status = "recoverable"
+			s.Error = "verified complete response awaiting local commit; no paid request"
+			return s
+		}
+		if s.Status == "pending" && (hasPartial(dir, t.ID) || s.Response != nil) {
+			s.Status = "unknown"
+			s.Error = "prior response evidence exists; no automatic resend"
+			return s
+		}
+		if s.Response != nil && !s.Response.BodyComplete {
+			if _, e := os.Lstat(rawPath(dir, t.ID)); e == nil {
+				s.Status = "integrity_failed"
+				s.Error = "raw response has no verified completion marker; no resend"
+				return s
+			}
+		}
+		if has([]string{"received", "in_flight"}, s.Status) || (s.Status == "unknown" && s.Response != nil && s.Response.BodyComplete) {
 			raw, e := readLimited(rawPath(dir, t.ID), maxResponse)
 			if e == nil && (s.RawSHA256 == "" || digest(raw) == s.RawSHA256) {
 				s.Status = "recoverable"
 				s.Error = "response available; recover without another paid request"
-			} else if s.Status == "in_flight" && os.IsNotExist(e) {
+			} else if s.Status == "in_flight" && os.IsNotExist(e) && (s.Response == nil || !s.Response.BodyComplete) {
 				s.Status = "unknown"
 				s.Error = "prior request outcome unknown; no automatic resend"
 			} else {
@@ -780,7 +860,7 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 		if s.Status == "completed" && effectiveState(dir, t, s).Status == "completed" {
 			continue
 		}
-		if _, e := os.Stat(rawPath(dir, t.ID)); e == nil {
+		if _, e := os.Stat(rawPath(dir, t.ID)); e == nil || verifiedPartial(dir, t.ID, s) {
 			_, e = recoverTask(dir, t, s, c)
 			if e != nil {
 				blocked = true
@@ -788,7 +868,7 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 			}
 			continue
 		}
-		if s.Status != "pending" {
+		if s.Status != "pending" || hasPartial(dir, t.ID) {
 			blocked = true
 			stop = errors.New("prior request incomplete or failed; never automatically resend")
 			continue
@@ -867,6 +947,9 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 		}
 		s = effectiveState(dir, t, s)
 		rep.StatusCounts[s.Status]++
+		if s.Status == "unknown" {
+			rep.Unknown++
+		}
 		for i := range s.Artifacts {
 			a := &s.Artifacts[i]
 			a.Duplicate = seen[a.SHA256]
@@ -917,10 +1000,7 @@ func contactSheet(dir string, r JobReport) (string, error) {
 		if e != nil {
 			continue
 		}
-		if _, e = inspectImage(b); e != nil {
-			continue
-		}
-		im, _, e := image.Decode(bytes.NewReader(b))
+		_, im, e := decodeVerified(b)
 		if e != nil {
 			continue
 		}

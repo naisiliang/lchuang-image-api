@@ -14,3 +14,8 @@
 *.zip
 *.pyc
 **/__pycache__/
+
+# Private per-job responses and state, including non-default output paths
+**/.response-partial
+**/response.json
+**/.job-lock/

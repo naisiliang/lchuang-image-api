@@ -1,3 +1,19 @@
+# v3.0.0-rc.3 development verification
+
+## Local verification (2026-12-29)
+
+Base: released rc.2 commit `073d97568d7f3f6ff783c5daa9857fbc75d02dab`. Existing Go implementation/test files reconciled to published source hashes. Linux amd64, Go 1.23.2. `go test -json -count=1 -cover ./...`: 111 PASS entries including parent tests, 97 leaf entries; 26 rc.3 entries, 22 rc.3 leaf entries. Statement coverage 73.3%. `go vet ./...` passed. First race attempt timed out in the local execution environment; repeat with `GORACE=atexit_sleep_ms=0` passed (22.184s). No assertion changes or test exclusions. Windows amd64/arm64 cross-builds succeeded; native Windows install is not asserted by cross-build.
+
+- T08-like HTTP 200 with a truncated body is unknown, even if received prefix is syntactically valid JSON. Private partial bytes/hash and request ID retained; ordinary resume/recover do not resend; explicit continue-pending only sends later unsent task.
+- Local fault tests: timeout after response headers, missing headers, declared over-limit, bounded copy over-limit, simulated disk writer error, empty body, HTTP 429, secret-like header redaction, corrupt or unmarked saved response, valid complete-marker recovery, old rc.2 job recovery/pending resume, independent-process lock and actual killed CLI process with stale lock. No live gateway used.
+- Opt-in `LCHUANG_STRESS_8K=1 go test -count=1 -run '^TestRC3LargeNativeImage$' -v ./cmd/lchuang-image`: 4096x4096 and 8192x8192 synthetic uniform PNG unchanged delivery both passed; measured max resident size 276116 KiB for command. Not representative of real complex images, transforms or continuous 8K production.
+- User's earlier live acceptance across rc.1/rc.2: 8 requests, 7 delivered images, 1 unknown (T08); no live rc.3 validation or new paid requests. Exact gateway-side cause of T08 remains unresolved. No raw private evidence committed.
+- New code is still a candidate. Cross-platform GitHub CI, actual rc.3 Windows install/upgrade and any user-authorized live verification must be checked separately. Authenticode, WebP/EXIF/ICC, automated identity QA, generic provider-side recovery and unattended production remain unverified/not implemented as applicable.
+
+---
+
+## Historical rc.2 verification
+
 # v3.0.0-rc.2 验收记录
 
 ## Windows Unicode 绑定专项验收（2026-12-28）

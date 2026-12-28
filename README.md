@@ -2,11 +2,11 @@
 
 Codex 生图 Skill：GPT Image + Gemini/Nano Banana 双引擎，动态模型名称、独立或继承网关、可恢复批量任务、专业提示词与图片质检。Windows 独立 Go 可执行文件，无须 Python/SDK/Go 运行环境。
 
-**当前为 v3.0.0-rc.2 验收候选版。** rc.2 修复 rc.1 的分辨率验收、任务迁移、请求指纹、参数覆盖、文件状态与配置升级问题。自动化测试不等于用户本机 Codex 或真实中转站通过。请先用测试渠道验收。默认模型按原要求保留 `gpt-image-2`，网关必须实际支持；新模型按精确 ID 透传，不承诺未知高级参数或全新协议。不要用此工具向未经授权的服务发送凭证。
+**当前为 v3.0.0-rc.3 验收候选版源码。** rc.3 保留 rc.2 的配置及任务兼容机制，重点增强响应中断诊断、有界部分响应保留、已验证响应的本地恢复和防重复提交。rc.2 真实验收累计 8 次请求（跨 rc.1/rc.2），7 张交付、1 次结果未知；rc.3 的真实渠道和生产稳定性仍须单独验证。自动化测试不等于用户本机 Codex 或真实中转站通过。请先用测试渠道验收。默认模型按原要求保留 `gpt-image-2`，网关必须实际支持；新模型按精确 ID 透传，不承诺未知高级参数或全新协议。不要用此工具向未经授权的服务发送凭证。
 
 ## 下载与安装（Windows 10/11）
 
-- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择 `v3.0.0-rc.2` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
+- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择已实际发布的 `v3.0.0-rc.3` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
 - [开发源码](https://github.com/naisiliang/lchuang-image-api/tree/main)：用于审查、开发和编译。
 
 
@@ -65,3 +65,7 @@ PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素�
 维护者：本仓库日常开发使用分支和 Pull Request，合并 main 前查看 CI。发布新候选版时只更新 `skill/lchuang-image-api/VERSION`（Go 编译嵌入，安装时校验执行器版本），在 main 触发发布工作流；不要覆盖已有 Release。另有 `scripts/publish-github.ps1` 供将源码发布到自己的新仓库（详见 PUBLISH_GITHUB.md）。公开前检查 MIT 许可及源码，不包含本机配置、密钥、图片或日志。不会自动下载安装未知代码。回滚/卸载使用发布包 `rollback.ps1`（先关闭 Codex）。
 
 License: MIT. Go runtime notice in GO-LICENSE.txt. Security limitations: [SECURITY.md](SECURITY.md). Test scope: [TEST_REPORT.md](TEST_REPORT.md).
+
+### rc.3 响应异常与专业工作流
+
+HTTP 200 不等于图片交付成功。新版记录响应头、接收字节数、阶段耗时及错误分类；最多保留 128 MiB 的私有部分响应，绝不自动重发未知任务。仅对完整标记及哈希验证一致的响应执行本地恢复。详见 [可靠性和账单核对](skill/lchuang-image-api/references/reliability.md) 与 [专业产品系列工作流](skill/lchuang-image-api/workflows/product-series.md)。不要将响应文件、密钥或私有任务直接提交到 GitHub。

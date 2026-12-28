@@ -25,24 +25,28 @@ import (
 )
 
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
-func inspectImage(b []byte) (InputImage, error) {
+
+// Decode only once when the caller also needs pixels. Metadata checks run
+// before allocating the raster, and the decoded dimensions must agree.
+func decodeVerified(b []byte) (InputImage, image.Image, error) {
 	im := InputImage{}
 	if len(b) == 0 || len(b) > maxOutputImage {
-		return im, errors.New("image exceeds byte limit or is empty")
+		return im, nil, errors.New("image exceeds byte limit or is empty")
 	}
 	cfg, f, e := image.DecodeConfig(bytes.NewReader(b))
 	if e != nil || f != "png" && f != "jpeg" {
-		return im, errors.New("unsupported or corrupt raster (only PNG/JPEG verified)")
+		return im, nil, errors.New("unsupported or corrupt raster (only PNG/JPEG verified)")
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-		return im, errors.New("image pixel limit exceeded")
+		return im, nil, errors.New("image pixel limit exceeded")
 	}
 	decoded, f2, e := image.Decode(bytes.NewReader(b))
 	if e != nil || f != f2 || decoded.Bounds().Dx() != cfg.Width || decoded.Bounds().Dy() != cfg.Height {
-		return im, errors.New("full image decoding failed")
+		return im, nil, errors.New("full image decoding failed")
 	}
-	return InputImage{b, f, cfg.Width, cfg.Height}, nil
+	return InputImage{b, f, cfg.Width, cfg.Height}, decoded, nil
 }
+func inspectImage(b []byte) (InputImage, error) { im, _, e := decodeVerified(b); return im, e }
 
 type Artifact struct {
 	File            string   `json:"file"`
@@ -146,11 +150,15 @@ func scaled(im image.Image, w, h int) *image.RGBA {
 	return dst
 }
 func processImage(in InputImage, s Spec, p RequestPlan) ([]byte, Artifact, error) {
-	a := Artifact{NativeWidth: in.Width, NativeHeight: in.Height}
-	im, _, e := image.Decode(bytes.NewReader(in.Data))
+	verified, im, e := decodeVerified(in.Data)
 	if e != nil {
-		return nil, a, errors.New("image decode failed")
+		return nil, Artifact{}, e
 	}
+	return processVerifiedImage(verified, im, s, p)
+}
+func processVerifiedImage(in InputImage, im image.Image, s Spec, p RequestPlan) ([]byte, Artifact, error) {
+	a := Artifact{NativeWidth: in.Width, NativeHeight: in.Height}
+	var e error
 	w, h := p.TargetWidth, p.TargetHeight
 	srcAlpha := transparent(im)
 	out := im
@@ -220,9 +228,14 @@ func processImage(in InputImage, s Spec, p RequestPlan) ([]byte, Artifact, error
 		data = buf.Bytes()
 		a.Transformed = true
 	}
-	verified, e := inspectImage(data)
-	if e != nil {
-		return nil, a, e
+	// An unchanged original was already fully decoded and verified. Only
+	// newly encoded bytes require another full validation pass.
+	verified := in
+	if a.Transformed {
+		verified, e = inspectImage(data)
+		if e != nil {
+			return nil, a, e
+		}
 	}
 	if w > 0 && (verified.Width != w || verified.Height != h) {
 		return nil, a, errors.New("final exact dimension mismatch")
@@ -402,11 +415,11 @@ func sourceBytes(s ImageSource, allow bool) ([]byte, error) {
 	return downloadImage(s.URL)
 }
 func artifactFromRaw(b []byte, s Spec, p RequestPlan) ([]byte, Artifact, error) {
-	in, e := inspectImage(b)
+	in, im, e := decodeVerified(b)
 	if e != nil {
 		return nil, Artifact{}, e
 	}
-	return processImage(in, s, p)
+	return processVerifiedImage(in, im, s, p)
 }
 func imageName(i int, format string) string {
 	ext := format
