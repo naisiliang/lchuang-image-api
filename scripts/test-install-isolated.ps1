@@ -41,14 +41,20 @@ try {
  if(-not $failed){throw 'bad config did not abort'}
  & $exe doctor;if($LASTEXITCODE -ne 0){throw 'old install not preserved'}
  # Upgrade without repeating custom path/provider; stored binding must be preserved.
+ $bindingFile=Join-Path $target 'config-paths.json'
+ $legacyBinding=Get-Content -LiteralPath $bindingFile -Raw | ConvertFrom-Json
+ $utf8Binding=Get-Content -LiteralPath $bindingFile -Raw -Encoding UTF8 | ConvertFrom-Json
+ Write-Host "DIAG binding encoding legacy_config_match=$($legacyBinding.ConfigTomlPath -ceq $config) legacy_auth_match=$($legacyBinding.AuthJsonPath -ceq $auth) utf8_config_match=$($utf8Binding.ConfigTomlPath -ceq $config) utf8_auth_match=$($utf8Binding.AuthJsonPath -ceq $auth)"
+ if($utf8Binding.ConfigTomlPath -cne $config -or $utf8Binding.AuthJsonPath -cne $auth -or $utf8Binding.ImageProvider -cne 'lchuang'){throw 'Persisted UTF8 binding differs before upgrade'}
+
  Invoke-IsolatedInstaller -InstallArgs @('-SkillsDir',$skills,'-ApproveGateway','-NonInteractive')
- $binding=Get-Content -LiteralPath (Join-Path $target 'config-paths.json') -Raw | ConvertFrom-Json
+ $binding=Get-Content -LiteralPath (Join-Path $target 'config-paths.json') -Raw -Encoding UTF8 | ConvertFrom-Json
  if($binding.ConfigTomlPath -ine $config -or $binding.AuthJsonPath -ine $auth -or $binding.ImageProvider -cne 'lchuang'){throw 'upgrade did not retain binding'}
  $independentDir=Join-Path $temp ('independent '+[char]0x914D+[char]0x7F6E);[IO.Directory]::CreateDirectory($independentDir)|Out-Null
  $independent=Join-Path $independentDir 'user config.json';$independentSkills=Join-Path $temp 'independent-skills'
  [IO.File]::WriteAllText($independent,'{"gateway":{"base_url":"https://independent.invalid/v1","api_key":"offline-independent-test"}}',[Text.UTF8Encoding]::new($false))
  $independentHash=(Get-FileHash -LiteralPath $independent -Algorithm SHA256).Hash
- $missingCodex=Join-Path $temp 'independent-home\missing.toml'
+ $missingCodex=Join-Path $independentDir 'missing.toml'
  Write-Host 'SMOKE: independent install with missing Codex files and explicit JSON source.'
  $parsedIndependent=Get-Content -LiteralPath $independent -Raw -Encoding UTF8 | ConvertFrom-Json
  Write-Host "DIAG full sequence fixture bytes=$((Get-Item -LiteralPath $independent).Length) common_url=$([bool]$parsedIndependent.gateway.base_url) common_key=$([bool]$parsedIndependent.gateway.api_key)"
@@ -59,6 +65,8 @@ try {
  $independentLocal=Join-Path $independentTarget 'config.local.json'
  $independentExe=Join-Path $independentTarget 'bin\lchuang-image.exe'
  function AssertIndependentInstall {
+  $independentBinding=Get-Content -LiteralPath (Join-Path $independentTarget 'config-paths.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if($independentBinding.ConfigTomlPath -cne $missingCodex -or $independentBinding.AuthJsonPath -cne (Join-Path $independentDir 'auth.json')){throw 'Independent Unicode binding changed'}
   if(-not [IO.File]::Exists($independentLocal) -or (Get-FileHash -LiteralPath $independentLocal -Algorithm SHA256).Hash -ne $independentHash){throw 'independent config not imported exactly'}
   $doctorOutput=& $independentExe doctor --skill-dir $independentTarget
   if($LASTEXITCODE -ne 0){throw 'independent doctor failed'}

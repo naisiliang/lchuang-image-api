@@ -69,3 +69,17 @@ jobs:
           LCHUANG_INSTALL_DIAGNOSTICS: '1'
         run: |
           & './scripts/test-install-isolated.ps1' -Stage './build/smoke-expanded-amd64'
+      - name: Original full sequence PowerShell 5.1 (UTF8 fix)
+        if: always()
+        shell: powershell
+        env:
+          LCHUANG_INSTALL_DIAGNOSTICS: '1'
+        run: |
+          & './scripts/test-install.ps1' -Stage './build/smoke-expanded-amd64'
+      - name: Original full sequence PowerShell 7 (UTF8 fix)
+        if: always()
+        shell: pwsh
+        env:
+          LCHUANG_INSTALL_DIAGNOSTICS: '1'
+        run: |
+          & './scripts/test-install.ps1' -Stage './build/smoke-expanded-amd64'
