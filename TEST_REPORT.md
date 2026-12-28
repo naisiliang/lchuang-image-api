@@ -1,5 +1,10 @@
 # v3.0.0-rc.2 验收记录
 
+## Windows Unicode 绑定专项验收（2026-12-28）
+
+- [GitHub Windows 诊断运行 52246166933](https://github.com/naisiliang/lchuang-image-api/actions/runs/52246166933)，提交 `66f095094adac9403dccf1a97fd428fb0a0cd744`，全部步骤通过。PowerShell 5.1 旧默认编码读取中文配置/认证路径均不匹配，显式 UTF-8 读取均匹配；PowerShell 7 两种读取均匹配。确认安装器旧绑定读取编码为本次升级失败根因。
+- 原始及独立进程安装序列分别在 PowerShell 5.1 和 7 上通过，共四次完整 Windows 安装冒烟测试。包括校验 ZIP 后解压、普通安装与升级、中文路径恢复、独立配置安装与升级、错误配置拒绝及旧安装保留。仅将已验证的安装器及原始冒烟测试修复纳入 main；诊断分支保留为证据。正式 main CI 与 Release 结果以对应运行记录为准，真实用户机及付费渠道验收仍待完成。
+
 ## 2026-12-28 Windows 发布修复复验
 
 - 本地 Linux / Go 1.23.2：全量 `go test -count=1 -v ./...` 共 85 个 PASS 条目（含父级、子测试及辅助入口）；`go vet ./...`、`go test -race -count=1 ./...` 通过；语句覆盖率 71.9%。

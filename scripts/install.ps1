@@ -20,7 +20,7 @@ if(-not $parent){throw 'Select a real skills directory, not a drive root.'}
 $target=Join-Path $SkillsDir 'lchuang-image-api'
 # Upgrade defaults to the existing binding, rather than guessing a new CODEX_HOME.
 $oldBinding=$null;$oldBindingPath=Join-Path $target 'config-paths.json'
-if(Test-Path -LiteralPath $oldBindingPath -PathType Leaf){try{$oldBinding=Get-Content -LiteralPath $oldBindingPath -Raw | ConvertFrom-Json}catch{Write-Warning 'Previous binding is invalid; choose configuration paths explicitly.'}}
+if(Test-Path -LiteralPath $oldBindingPath -PathType Leaf){try{$oldBinding=Get-Content -LiteralPath $oldBindingPath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{Write-Warning 'Previous binding is invalid; choose configuration paths explicitly.'}}
 if(-not $ConfigPath){$ConfigPath=if($oldBinding -and $oldBinding.ConfigTomlPath){[string]$oldBinding.ConfigTomlPath}else{Join-Path $codexHome 'config.toml'};if(-not $NonInteractive){$v=Read-Host "Codex directory or config.toml (Enter = $ConfigPath)";if($v.Trim()){$ConfigPath=$v.Trim().Trim('"')}}}
 $ConfigPath=NormalizeConfig $ConfigPath
 $sameBinding=$false;if($oldBinding -and $oldBinding.ConfigTomlPath){try{$sameBinding=($ConfigPath -ieq (NormalizeConfig ([string]$oldBinding.ConfigTomlPath)))}catch{}}

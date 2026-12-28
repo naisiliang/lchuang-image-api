@@ -2,6 +2,8 @@
 
 ## 3.0.0-rc.2 — stability release candidate
 
+- Fix Windows PowerShell 5.1 upgrades of non-ASCII Codex paths: read Go-generated UTF-8 binding JSON explicitly as UTF-8. Verified original and process-isolated full archive installation sequences on PowerShell 5.1 and 7 (diagnostic run 52246166933). Keep Unicode path and independent gateway regressions in the release gate.
+
 - Harden independent Windows installation: the core validates and imports an explicitly selected JSON file after approval; missing or invalid input fails without falling back. Verify exact imported bytes before replacement and after installation. Preserve the existing config on upgrades. Windows CI tests the checksummed extracted release archive in both PowerShell 5.1 and 7; publish remains gated on all checks.
 
 - Earlier Windows release repair: explicitly select the staged/installed skill directory for bind/doctor, verify imported bytes, and assert both gateways use the independent configuration in installer CI.
