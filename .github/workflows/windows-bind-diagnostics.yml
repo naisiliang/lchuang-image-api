@@ -56,16 +56,16 @@ jobs:
           $b = (Get-FileHash -LiteralPath './build/smoke-expanded-amd64/lchuang-image-api/bin/lchuang-image.exe').Hash
           if ($a -ne $b) { throw 'Expanded binary differs from tested binary' }
           Write-Host "DIAG expanded EXE SHA256=$b"
-      - name: Exact full installation sequence PowerShell 5.1
+      - name: Isolated full installation sequence PowerShell 5.1
         shell: powershell
         env:
           LCHUANG_INSTALL_DIAGNOSTICS: '1'
         run: |
-          & './scripts/test-install.ps1' -Stage './build/smoke-expanded-amd64'
-      - name: Exact full installation sequence PowerShell 7
+          & './scripts/test-install-isolated.ps1' -Stage './build/smoke-expanded-amd64'
+      - name: Isolated full installation sequence PowerShell 7
         if: always()
         shell: pwsh
         env:
           LCHUANG_INSTALL_DIAGNOSTICS: '1'
         run: |
-          & './scripts/test-install.ps1' -Stage './build/smoke-expanded-amd64'
+          & './scripts/test-install-isolated.ps1' -Stage './build/smoke-expanded-amd64'
