@@ -41,6 +41,7 @@ run --prompt TEXT [--model ID] [--ratio 16:9] [--resolution 2K] [--size 1920x108
     [--workflow product-detail] [--format png|jpeg|webp] [--resize pad|crop|stretch|native]
     [--allow-upscale] [--protocol openai|gemini|gemini-v1|gemini-interactions|openai-responses]
 batch --plan FILE [--out-dir DIR]
+New run/batch: up to 2 retries per image (3 attempts total); --no-retry disables them.
 resume --job DIR [--continue-pending]; recover --job DIR (no paid POST)
 migrate --job DIR (explicit human approval of legacy pending plans; no paid POST)
 review --job DIR --task TASK-ID --review-file FILE (manual visual QA; no network)
@@ -106,7 +107,7 @@ func execute(args []string) error {
 	var imgs repeatFlag
 	var promptFile, out, planFile, job, task, configPath, authPath, provider, family, localConfigPath string
 	var n int
-	var yes, unapproved, cont, recoverUpscale, unlockRoot bool
+	var yes, unapproved, cont, recoverUpscale, unlockRoot, noRetry bool
 	switch cmd {
 	case "bind":
 		f.StringVar(&configPath, "config", "", "Codex config.toml path or directory")
@@ -118,9 +119,11 @@ func execute(args []string) error {
 		f.BoolVar(&unapproved, "unapproved", false, "show candidate gateways without approving")
 	case "plan", "run":
 		addSpec(f, &spec, &imgs, &promptFile, &n, &out)
+		f.BoolVar(&noRetry, "no-retry", false, "only one generation attempt per image")
 	case "batch":
 		f.StringVar(&planFile, "plan", "", "batch JSON path")
 		f.StringVar(&out, "out-dir", "", "parent output directory")
+		f.BoolVar(&noRetry, "no-retry", false, "only one generation attempt per image")
 	case "resume", "recover", "status", "unlock", "migrate":
 		f.StringVar(&job, "job", "", "job directory")
 		if cmd == "unlock" {
@@ -385,7 +388,9 @@ func execute(args []string) error {
 			if e != nil {
 				return e
 			}
-			printJSON(map[string]any{"plan": p, "planned_requests": n, "network_request": false})
+			maxRequests := n * maxGenerationAttempts
+			if noRetry { maxRequests = n }
+			printJSON(map[string]any{"plan": p, "planned_requests": n, "max_requests": maxRequests, "network_request": false})
 			return nil
 		}
 		for i := 0; i < n; i++ {
@@ -403,7 +408,7 @@ func execute(args []string) error {
 		return e
 	}
 	fmt.Fprintln(os.Stderr, "JOB_DIR:", dir)
-	rep, e := runJob(*root, dir, b, c, r, false, false)
+	rep, e := runJobPolicy(*root, dir, b, c, r, false, false, !noRetry && (cmd == "run" || cmd == "batch"))
 	printJSON(rep)
 	return e
 }

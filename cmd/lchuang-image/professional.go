@@ -16,11 +16,13 @@ func professionalCommand(cmd string, args []string) error {
 	f := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	root := f.String("skill-dir", skillRoot(), "installed skill directory")
 	var job, plan, model, family, protocol string
+	var noRetry bool
 	switch cmd {
 	case "audit":
 		f.StringVar(&job, "job", "", "existing job directory")
 	case "batch-plan":
 		f.StringVar(&plan, "plan", "", "batch JSON to validate without sending")
+		f.BoolVar(&noRetry, "no-retry", false, "preview without automatic retries")
 	case "capabilities":
 		f.StringVar(&model, "model", defaultModel, "exact model ID")
 		f.StringVar(&family, "family", "", "family for custom alias")
@@ -80,6 +82,7 @@ func professionalCommand(cmd string, args []string) error {
 	if e != nil {
 		return e
 	}
+	if noRetry { rep.MaxRequests = rep.PlannedRequests }
 	printJSON(rep)
 	return nil
 }
@@ -95,6 +98,7 @@ type BatchPreviewItem struct {
 type BatchPreview struct {
 	NetworkRequest  bool               `json:"network_request"`
 	PlannedRequests int                `json:"planned_requests"`
+	MaxRequests int `json:"max_requests"`
 	Tasks           []BatchPreviewItem `json:"tasks"`
 }
 
@@ -120,6 +124,7 @@ func previewBatch(root string, b Binding, c LocalConfig, r Registry, specs []Spe
 		rep.Tasks = append(rep.Tasks, BatchPreviewItem{s.Name, len(s.Images), s.Workflow, !s.NoOptimize, s.AllowUpscale, p})
 	}
 	rep.PlannedRequests = len(rep.Tasks)
+	rep.MaxRequests = rep.PlannedRequests * maxGenerationAttempts
 	return rep, nil
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+### Candidate retry policy update
+
+- New `run` and `batch` automatically retry eligible generation failures up to twice, preserving separate attempt evidence, same approved request and final cause. Add `--no-retry`, offline maximum attempt counts and structured attempt reports. Historical resume/recover remain non-replaying. Remove price quotation as a functional acceptance prerequisite.
+
 ## 3.0.0-rc.3 — response reliability candidate
 
 - Decode static WebP input and original responses and encode static lossless WebP output using pinned pure-Go modules. Animation remains rejected; no terminal image environment is required.

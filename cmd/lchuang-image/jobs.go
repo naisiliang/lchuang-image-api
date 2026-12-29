@@ -70,6 +70,7 @@ type TaskReport struct {
 	Model    string `json:"model"`
 	Protocol string `json:"protocol"`
 	State    State  `json:"state"`
+	Attempts []AttemptSummary `json:"attempts,omitempty"`
 }
 
 var safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$`)
@@ -949,6 +950,10 @@ func migrateLegacy(root, dir string, b Binding, c LocalConfig, r Registry) error
 	return writeJSON(filepath.Join(dir, "manifest.json"), m)
 }
 func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly, continuePending bool, recoverUpscale ...bool) (JobReport, error) {
+	return runJobPolicy(root, dir, b, c, r, recoverOnly, continuePending, false, recoverUpscale...)
+}
+
+func runJobPolicy(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly, continuePending, autoRetry bool, recoverUpscale ...bool) (JobReport, error) {
 	unlock, e := lockJob(dir)
 	if e != nil {
 		return JobReport{}, e
@@ -1025,17 +1030,18 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 			stop = e
 			break
 		}
-		fmt.Fprintln(os.Stderr, "REQUEST", t.ID, p.Model, p.Protocol)
-		if e = receive(dir, t.ID, p, currentConfig.Defaults.Timeout); e != nil {
-			stop = e
-			break
+		if autoRetry {
+			e = executeFreshTask(root, dir, t, p, currentConfig)
+		} else {
+			fmt.Fprintln(os.Stderr, "REQUEST", t.ID, p.Model, p.Protocol)
+			e = receive(dir, t.ID, p, currentConfig.Defaults.Timeout)
+			if e == nil {
+				s, e = readState(dir, t.ID)
+				if e == nil {
+					_, e = recoverTask(dir, t, s, currentConfig)
+				}
+			}
 		}
-		s, e = readState(dir, t.ID)
-		if e != nil {
-			stop = e
-			break
-		}
-		_, e = recoverTask(dir, t, s, currentConfig)
 		if e != nil {
 			stop = e
 			break
@@ -1077,7 +1083,11 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 		if has([]string{"needs_review", "recoverable", "integrity_failed"}, s.Status) {
 			rep.NeedsReview++
 		}
-		rep.Tasks = append(rep.Tasks, TaskReport{t.ID, t.Spec.Name, t.Plan.Model, t.Plan.Protocol, s})
+		attempts, e := attemptHistory(dir, t.ID, s)
+		if e != nil {
+			return rep, e
+		}
+		rep.Tasks = append(rep.Tasks, TaskReport{ID: t.ID, Name: t.Spec.Name, Model: t.Plan.Model, Protocol: t.Plan.Protocol, State: s, Attempts: attempts})
 	}
 	if cs, e := contactSheet(dir, rep); e == nil {
 		rep.ContactSheet = cs

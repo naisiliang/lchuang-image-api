@@ -15,3 +15,7 @@ The POSIX smoke initially failed on JSON spacing and then on a mismatched rollba
 ## BATCH-UNKNOWN-001
 
 Prospective controls are durable pre-request task state, bounded partial-response retention, an explicit `unknown` state, and a guard against resubmitting tasks with response evidence. `recover` only processes complete hash-verified local responses. The old rc.2 T08 response was not retained; no code change can reconstruct it. Reconcile gateway request and billing records, and do not resend. The historical issue remains a stable blocker until closed with evidence.
+
+## Subsequent maintainer policy change
+
+The above table describes the historical pre-retry validation. The maintainer now prioritizes image delivery, permits two bounded fresh-generation retries, and removes price quotations and historical billing reconciliation as functional release gates. The updated executor and retry regression suite require fresh CI and candidate installation/live acceptance; the earlier pass does not certify this change. T08 remains historical unknown and is not replayed.

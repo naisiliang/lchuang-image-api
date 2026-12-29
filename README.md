@@ -56,7 +56,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-from-githu
 
 ## 专业生产流程
 
-一次 `run --n N` 或 `batch --plan FILE`（参考 [`examples/batch.json`](examples/batch.json)，图片文件需自己提供）最多创建100个串行单图任务。每个输出根最多保留100个任务，每个任务目录最多2 GiB；超限会停止写入，不会自动删除历史记录。共享产品参考图复制到任务快照并校验哈希，发请求前检查路径、容量和参数，持久化状态。网络中断不自动重试已发送请求；`recover` 处理完整已收响应，`resume` 仅执行尚未发送且请求指纹一致的任务。已发送但结果未知时，保留任务并先核对网关账单；不会自动重发。`retry` 必须人工确认并另建任务。任务保留原始图、最终图、尺寸/透明度/哈希、`manifest.json`、`report.json`、`quality-report.json` 和缩略对照图（最多36张）。
+一次 `run --n N` 或 `batch --plan FILE`（参考 [`examples/batch.json`](examples/batch.json)，图片文件需自己提供）最多创建100个串行单图任务。每个输出根最多保留100个任务，每个任务目录最多2 GiB；超限会停止写入，不会自动删除历史记录。共享产品参考图复制到任务快照并校验哈希，发请求前检查路径、容量和参数，持久化状态。新建 `run` / `batch` 默认每张图片最多自动重试两次（共三次尝试），成功立即停止；可用 `--no-retry` 关闭。网络中断、可恢复的 HTTP 错误和部分无效图片响应可以重试，原模型、参数、参考图与网关必须一致。明确的参数、鉴权、权限、本地存储、安全限制等错误直接报告，不盲目重试。每次失败原始证据单独保存在 `.attempts/`，最终 `report.json` 的 `attempts` 记录次数、状态及原因。`recover` 处理完整已收响应，`resume` 仅执行可验证的尚未发送任务；历史 unknown 不自动重放。`retry` 必须人工确认并另建任务。任务保留原始图、最终图、尺寸/透明度/哈希、`manifest.json`、`report.json`、`quality-report.json` 和缩略对照图（最多36张）。
 
 PNG/JPEG/静态 WebP 全图解码验证。交付支持 PNG、JPEG 和静态无损 WebP；动画 WebP、APNG、GIF、SVG 不支持。显式 `--size` 可局部后处理到目标像素，默认 pad 不裁切、不放大。若需要放大，先保存原图并提示，用户授权才使用 `recover --job DIR --allow-upscale`，从已保存响应恢复，无需重新生图。原生分辨率档位与本地处理像素分开报告；原生不达标保持 `needs_review`，即使最终像素匹配。ICC、显式 sRGB、非 sRGB PNG 色彩元数据和 CMYK 输入只允许原字节不变的交付；任何会重编码、缩放或归正的操作都会拒绝并保留源图。当前没有 ICC 转换引擎，也不认证未标记 RGB 的色彩准确性。视觉质量报告默认 `needs_review`；人工查看图片后可提交与已验证图片 SHA-256 绑定的九项评分，达到每项至少 8/10 才能记录 `pass`。异步任务查询、新协议和并发批量不属于已验证能力。
 
@@ -70,11 +70,11 @@ License: MIT. Go runtime notice in `GO-LICENSE.txt`; `golang.org/x/image` licens
 
 ### rc.3 响应异常与专业工作流
 
-HTTP 200 不等于图片交付成功。新版记录响应头、接收字节数、阶段耗时及错误分类；最多保留 128 MiB 的私有部分响应，绝不自动重发未知任务。仅对完整标记及哈希验证一致的响应执行本地恢复。详见 [可靠性和账单核对](skill/lchuang-image-api/references/reliability.md) 与 [专业产品系列工作流](skill/lchuang-image-api/workflows/product-series.md)。不要将响应文件、密钥或私有任务直接提交到 GitHub。
+HTTP 200 不等于图片交付成功。新版记录响应头、接收字节数、阶段耗时及错误分类；每次尝试最多保留 128 MiB 的私有部分响应。新任务允许在有界策略内重新生成，历史 unknown 不自动重发；网络中断后重试可能产生新的上游图片。仅对完整标记及哈希验证一致的响应执行本地恢复。详见 [可靠性和账单核对](skill/lchuang-image-api/references/reliability.md) 与 [专业产品系列工作流](skill/lchuang-image-api/workflows/product-series.md)。不要将响应文件、密钥或私有任务直接提交到 GitHub。
 
 ### 专业离线预检与技术审核
 
-- `batch-plan --plan FILE`：逐项验证批量计划、模型路由、参考图、费用请求数量及布尔参数，不发送网络请求。
+- `batch-plan --plan FILE`：逐项验证批量计划、模型路由、参考图、初始及最大请求数量及布尔参数，不发送网络请求。
 - `capabilities --model ID`：查看本地能力配置，未知兼容模型使用保守配置，不代表网关已支持该模型。
 - `audit --job DIR`：独立验证任务记录、响应与图片哈希、真实像素、透明度及原生图片，发现缺失或异常返回 REVIEW。视觉审核仍需实际查看图片，不自动重复付费。
 
