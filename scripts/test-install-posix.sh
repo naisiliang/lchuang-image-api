@@ -21,12 +21,12 @@ assert_surface() {
   root=$2
   [ "$("$exe" version)" = "$expected" ]
   doctor=$("$exe" doctor --skill-dir "$root")
-  printf '%s' "$doctor" | grep -q '"status":"PASS"'
-  printf '%s' "$doctor" | grep -q '"network_request":false'
+  printf '%s' "$doctor" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"PASS"'
+  printf '%s' "$doctor" | grep -Eq '"network_request"[[:space:]]*:[[:space:]]*false'
   caps=$("$exe" capabilities --skill-dir "$root" --model gpt-image-2)
-  printf '%s' "$caps" | grep -q '"model":"gpt-image-2"'
-  printf '%s' "$caps" | grep -q '"family":"openai"'
-  printf '%s' "$caps" | grep -q '"network_request":false'
+  printf '%s' "$caps" | grep -Eq '"model"[[:space:]]*:[[:space:]]*"gpt-image-2"'
+  printf '%s' "$caps" | grep -Eq '"family"[[:space:]]*:[[:space:]]*"openai"'
+  printf '%s' "$caps" | grep -Eq '"network_request"[[:space:]]*:[[:space:]]*false'
 }
 assert_surface "$installed/bin/lchuang-image" "$installed"
 cp "$installed/config-paths.json" "$temp/binding-baseline"
