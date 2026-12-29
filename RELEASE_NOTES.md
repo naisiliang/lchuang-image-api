@@ -1,21 +1,12 @@
-# lchuang-image-api v3.0.0-rc.3
+# lchuang-image-api v3.0.0-rc.4
 
-Release candidate for Codex image generation and editing. This is **not** v3.0.0 stable.
+Corrective candidate after real RC.3 gateway acceptance (9 of 10 image tasks delivered, one recovered retry). Not a stable release.
 
-## What's included
+- GPT tier requests accept verified larger native dimensions when both dimensions meet the minimum and aspect matches. Requested native size and actual raster stay visible. Strict native and exact final pixel controls are retained, no fake upscale.
+- New jobs record their maximum attempts (three, or one with --no-retry). Never-sent resumed items inherit that policy; historical unknown and archived prior attempts are not automatically replayed. Legacy jobs without policy stay single-attempt.
+- Clear transport error codes and independent attempt reporting; full-product prompt framing and hash-bound visual review guidance.
+- All RC.3 GPT/Gemini generation/edit, reference batch, static WebP, offline image prep, audit, recover and install protections remain.
 
-- Install-and-use standalone Go executors; inherit Codex gateway and API-key settings by default, with optional independent gateway configuration. Default model: gpt-image-2. Explicit compatible GPT Image and Gemini model IDs are preserved.
-- Professional prompt workflows, reference-image editing, serial product-series generation, batch preflight and technical audit.
-- New run/batch tasks automatically retry recoverable generation errors up to twice (three attempts total per image). Stop on success; report final cause and attempt history if unsuccessful. No automatic model/protocol fallback. Permanent errors stop early. No price quotation or separate retry prompt for ordinary image generation. Use --no-retry for one attempt.
-- Each attempt retains separate response evidence; recover verified complete responses locally. Historical unknown jobs are not automatically replayed. An interrupted request may already have created an upstream image.
-- Static PNG/JPEG/lossless WebP output, EXIF orientation preparation, original-byte preservation, and fail-closed color-profile handling.
-- Hash-bound visual-review reports and bounded job retention. Human inspection is required for commercial visual approval; technical audit alone cannot certify it.
-- Staged installation, upgrade and rollback. Public-file allowlist, locked dependencies, SHA-256 sidecars, BUILD-INFO.json, aggregate SHA256SUMS and GitHub build provenance.
+Windows x64, Linux x64, macOS Intel are the native test targets; Windows ARM64 cross-build is experimental. Full ICC/CMYK transforms and animated formats are unsupported. Unsigned platform executables and non-notarized macOS archives are disclosed. Use archive SHA-256 and independently verify GitHub provenance. Final live acceptance and exact package validation are required before stable.
 
-## Packages and scope
-
-Windows amd64, Windows arm64 (cross-built, experimental), Linux amd64, macOS Intel amd64. Verify actual published assets and checksums; see INSTALL.md. Binaries are unsigned and macOS packages are not notarized. GitHub provenance does not replace platform code signing. Native ARM runtime support is not certified.
-
-Static raster formats only; animated WebP/APNG/GIF and complete ICC/CMYK color conversion are unsupported. A capability profile is not proof of gateway model/resolution availability.
-
-The retry-enabled executor passed three-platform mock/installation CI on commit 0c57ec0 (run 52559999371, attempt 2). Real gateway acceptance of the latest candidate remains pending. No stable tag is authorized by this release. See FINAL_ACCEPTANCE.md for the full gate.
+See FINAL_ACCEPTANCE.md for gates, and the current CI/release workflow for actual results.

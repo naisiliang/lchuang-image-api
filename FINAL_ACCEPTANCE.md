@@ -1,6 +1,6 @@
 # v3.0.0 Final Release Gate
 
-Status: NOT READY for stable. The current candidate is v3.0.0-rc.3. A prerelease may be published by the existing verification workflow, but a stable release must not be created merely because CI is green.
+Status: NOT READY for stable. The next candidate is v3.0.0-rc.4. A prerelease may be published by the existing verification workflow, but a stable release must not be created merely because CI is green.
 
 ## Current evidence
 
@@ -16,11 +16,11 @@ Status: NOT READY for stable. The current candidate is v3.0.0-rc.3. A prerelease
 4. **Visual quality:** inspect actual generated pictures for prompt adherence, composition, clarity, editing accuracy and product identity when relevant. Use hash-bound quality-report.json and the documented human-review criteria. Technical audit cannot certify visual quality. If visual inspection is unavailable, retain needs_review.
 5. **Task reliability:** test transient failure recovery on attempt 2 or 3, exhaustion after at most three attempts, precise safe error reporting, no retry after success, permanent failure handling, separate attempt records, exact request fingerprint checks, interruption/oversized-response/storage faults, verified recovery, historical unknown non-replay, process locks, storage limits and 100 serial mock requests. Do not add an outer retry loop or silently substitute a model or protocol.
 6. **Live gateway acceptance:** use the actual installed retry-enabled candidate and exact approved gateway; complete the generation/edit/reference/three-item batch matrix for GPT Image and Gemini. Use up to ten logical image tasks and thirty actual image POST attempts as defined in REAL_GATEWAY_ACCEPTANCE_PLAN.md. Preserve sanitized evidence and check deliverables, exact requested model, actual dimensions, attempts, final errors, configuration integrity and visual review. The maintainer's direction is to prioritize functional delivery; pricing quotes and historical billing reconciliation are not release prerequisites. A separate authorization for maintainer-operated live acceptance is distinct from ordinary user-requested generation, which runs without price confirmation.
-7. **Release and maintenance:** review exact final source, documented support boundaries, unsigned-platform status, all archives/checksums/provenance and actual acceptance evidence. No open blocking defects or unsupported claims. Build and verify the stable-version archives under the final stable tag; do not rename rc.3 archives as stable.
+7. **Release and maintenance:** review exact final source, documented support boundaries, unsigned-platform status, all archives/checksums/provenance and actual acceptance evidence. No open blocking defects or unsupported claims. Build and verify the stable-version archives under the final stable tag; do not rename candidate archives as stable.
 
 ## Outstanding work and support boundaries
 
-- The new retry-enabled candidate has not yet been accepted against a real GPT/Gemini gateway. Historical rc.1/rc.2 live passes and offline mock results do not certify it.
+- The rc.3 live matrix delivered 9/10 images (11 POSTs), but failed the existing acceptance rules. rc.4 must pass the focused regressions and fresh live checks. Historical rc.1/rc.2 live passes and offline mock results do not certify it.
 - Actual candidate publication/attestation and installed latest-package acceptance must be checked independently.
 - Historical rc.2 T08 remains unknown. Preserve the old evidence; never replay it automatically. The maintainer removed its billing status as a functional release gate. New retries may create another upstream image if an earlier transport outcome is unknown; this is not upstream exactly-once execution.
 - Windows binaries are not Authenticode signed; macOS packages are not Developer ID signed or notarized. Disclose this and obtain maintainer approval of the release scope. Provenance does not replace platform signatures.
@@ -31,4 +31,12 @@ See STABLE_READINESS_REPORT.md and TEST_REPORT.md for historical evidence, and R
 
 ## Release decision
 
-Publish rc.3 only through its existing verified prerelease workflow. Create v3.0.0 stable only after the exact release has met the required gates and maintainer approves the supported scope; until then keep candidate status.
+Publish rc.4 only through its existing verified prerelease workflow. Create v3.0.0 stable only after the exact release has met the required gates and maintainer approves the supported scope; until then keep candidate status.
+
+## RC.3 live findings and RC.4 corrective scope (2026-12-30)
+
+- Four GPT outputs exceeded the requested tier's planned raster while matching aspect: 1672x941 versus 1536x864; 1254x1254 versus 1024x1024. Tier minimum and exact final/native size are separate contracts. Accept larger same-aspect tier-only results, report the mismatch honestly, keep exact final target checks and strict native mode, and reject lower native pixel floors. Do not claim the gateway honored the exact size parameter.
+- A never-sent pending item executed through resume timed out before headers. The RC.3 CLI bypassed bounded retry on resume. Persist the new job's attempt limit and inherit it for never-sent pending tasks. Existing unknown tasks and archived attempts remain non-replayable. Legacy jobs lacking an explicit attempt policy retain single-attempt resume behavior.
+- The maintainer-side reinspection of the saved M04 image contradicts the reported bottom crop; the full product base is visible. Correct the review against the actual file, not the contact sheet alone; preserve the prior record. No private image or raw response is included in this repository. Add full-product framing guidance without rewriting old request fingerprints.
+- RC.3 release run 52565994583 succeeded including the attestation step. This is workflow evidence, not independent local signature verification. Verify the installed exact archive's provenance with gh attestation verify. Authenticode remains unavailable.
+- The historical RC.3 result stays NO-GO; the new candidate has not yet passed its regressions or live acceptance. Focused RC.4 checks must cover GPT tier vs strict native/exact final size, resumed transient failures and exhaustion, and no replay of old unknown/archived tasks. No new price prerequisite.

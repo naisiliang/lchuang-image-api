@@ -1,14 +1,14 @@
-# lchuang-image-api · v3.0.0-rc.3 (release candidate)
+# lchuang-image-api · v3.0.0-rc.4 (release candidate)
 
 Codex 生图 Skill：GPT Image + Gemini/Nano Banana 双引擎，动态模型名称、独立或继承网关、可恢复批量任务、专业提示词与图片质检。Windows 独立 Go 可执行文件，无须 Python/SDK/Go 运行环境。
 
-**当前源码仍是 v3.0.0-rc.3 候选版，尚未达到 stable 发布门槛。** rc.2 历史真实验收累计 8 次图片请求，7 张交付、1 次结果未知；rc.3 的真实网关和完整平台安装验收需单独完成。自动化和 mock 测试不代表用户网关可用。默认模型为 `gpt-image-2`；新模型按精确 ID 透传，但未知高级参数和新协议不作能力保证。不得向未授权网关发送凭证。详见 [最终验收门槛](FINAL_ACCEPTANCE.md) 和 [真实网关验收计划](REAL_GATEWAY_ACCEPTANCE_PLAN.md)。
+**当前源码仍是 v3.0.0-rc.4 候选版，尚未达到 stable 发布门槛。** rc.2 历史真实验收累计 8 次图片请求，7 张交付、1 次结果未知；rc.3 的真实网关和完整平台安装验收需单独完成。自动化和 mock 测试不代表用户网关可用。默认模型为 `gpt-image-2`；新模型按精确 ID 透传，但未知高级参数和新协议不作能力保证。不得向未授权网关发送凭证。详见 [最终验收门槛](FINAL_ACCEPTANCE.md) 和 [真实网关验收计划](REAL_GATEWAY_ACCEPTANCE_PLAN.md)。
 
 ## 下载与安装（Windows 10/11）
 
 完整安装、升级、回滚和离线 doctor 步骤见 [INSTALL.md](INSTALL.md)。
 
-- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择已实际发布的 `v3.0.0-rc.3` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
+- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择已实际发布的 `v3.0.0-rc.4` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
 - [开发源码](https://github.com/naisiliang/lchuang-image-api/tree/main)：用于审查、开发和编译。
 
 
@@ -101,3 +101,9 @@ ICC、显式 sRGB、非 sRGB PNG 色彩元数据和 CMYK 图片原样交付时�
 ### 候选版发行安全
 
 新版打包仅复制明确列出的公开文件，生成 `BUILD-INFO.json`（构建提交、Go 工具链、模块版本、文件哈希），拒绝符号链接及非预期归档成员。Go 模块校验、固定版本漏洞扫描、完整平台测试及归档校验是发布门槛。发布工作流计划提供 Windows x64/ARM64、经原生安装测试的 Linux x64 与 macOS Intel 归档及 SHA-256，并使用 GitHub artifact attestation 验证来源。具体可下载资产及证明以实际 Release 为准；Apple Silicon/Linux ARM64 未完成原生运行验收，不宣称已发行。使用 `gh attestation verify ARCHIVE --repo naisiliang/lchuang-image-api` 检查实际存在的构建证明；这不是 Authenticode 签名。正式版本仍需独立最终验收，候选版本工作流不自动标记稳定版。
+
+### rc.4 实测修复
+
+`--resolution` 是原生分辨率档位，不等于精确像素。GPT 返回同构图比例、宽高均不低于所请求档位的图片时，接受并如实记录请求尺寸与实际原生尺寸的差异；默认保留较大的原图。低于档位或比例异常仍需审查。`--size` 是明确的最终像素目标，采用默认不裁切、不放大的本地处理；`--resize native` 的 GPT 原生尺寸要求仍为严格匹配。不得通过放大冒充原生档位。
+
+新任务将 `max_attempts` 写入 manifest，`resume` 对未发送且无任何尝试证据的任务继承三次尝试上限或 `--no-retry` 的单次上限。旧任务未记录重试策略时仍采用单次；已提交的 unknown 和已有尝试归档的 pending 不自动重放。新候选版本仍需 CI 与真实网关复验。

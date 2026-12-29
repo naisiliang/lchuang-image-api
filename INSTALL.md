@@ -8,7 +8,7 @@ This document describes candidate release packages. It does not declare v3.0.0 s
 2. Verify the sidecar and aggregate list from the extracted `dist` directory:
 
 ```powershell
-$package = '.\lchuang-image-api-v3.0.0-rc.3-windows-amd64.zip'
+$package = '.\lchuang-image-api-v3.0.0-rc.4-windows-amd64.zip'
 $expected = ((Get-Content -Raw ($package + '.sha256')) -split '\s+')[0]
 if ((Get-FileHash $package -Algorithm SHA256).Hash -ine $expected) { throw 'Package hash mismatch' }
 ```
@@ -40,3 +40,5 @@ Without `--yes`, the script requires typing `YES`. It preserves the current inst
 ## Package contents and privacy
 
 Release packaging uses an explicit public-file allowlist. Each archive contains the standalone executable, Skill resources, public documentation, installer scripts, third-party notices, and `BUILD-INFO.json`. `BUILD-INFO.json` is an inventory, not a code signature. User bindings, `config.local.json`, model registry overrides, Codex config/auth, images, jobs, responses, prompts, test fixtures, and local logs are excluded. On upgrade, the installer preserves the installed binding and supported user configuration files. Verify the installed `doctor` output without displaying key material.
+
+For rc.4 and later, check the exact published version and commit, not an older rc.3 package. Verify GitHub artifact provenance separately from checksums when available: `gh attestation verify ARCHIVE --repo naisiliang/lchuang-image-api`. Unsigned platform binaries remain explicitly disclosed.

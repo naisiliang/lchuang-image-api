@@ -1,3 +1,11 @@
+# v3.0.0-rc.4 corrective candidate (2026-12-30)
+
+- Distinguish GPT tier minimum/aspect from strict native exact pixels and final exact output; preserve larger valid images with actual pixel metadata and explicit size warning.
+- Persist max_attempts and honor it for never-sent resumed tasks; preserve --no-retry and legacy conservative resume; fail closed if prior attempt archive exists.
+- Report transport error code in exhausted generation failures; avoid counting a synthesized pending review state as an actual attempt.
+- Require full-file visual review, add whole-product framing guidance and preserve review corrections. Add targeted tests for observed size pairs and resume before-header timeout.
+- Candidate only; test results pending. Previous rc.3 live evidence is retained.
+
 # Changelog
 
 ### Candidate retry policy update

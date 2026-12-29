@@ -15,8 +15,9 @@ import (
 const maxGenerationAttempts = 3
 
 // Attempts are separate, immutable records, never overwritten to hide failures.
-// This policy is used only while executing a newly created run/batch.
-// Historical resume/recover and manual retry retain their previous semantics.
+// This policy covers the first execution of never-sent tasks in run, batch
+// and resume when the job records a three-attempt policy. Prior attempts
+// interrupted across process boundaries are never automatically replayed.
 type AttemptSummary struct {
 	Number int `json:"number"`
 	Status string `json:"status"`
@@ -28,6 +29,13 @@ type AttemptSummary struct {
 }
 
 func attemptsDir(dir, id string) string { return filepath.Join(dir, ".attempts", id) }
+
+// A crash after archiving an attempt can leave a new pending state. The mere
+// existence of an attempt archive (even unreadable) must block a later resume.
+func hasAttemptArchive(dir, id string) bool {
+	_, err := os.Lstat(attemptsDir(dir, id))
+	return !os.IsNotExist(err)
+}
 func attemptHistory(dir, id string, current State) ([]AttemptSummary, error) {
 	var a []AttemptSummary
 	add := func(s State) {
@@ -147,7 +155,7 @@ func executeFreshTask(root,dir string,t Task,p RequestPlan,c LocalConfig) error 
 	initial,e:=readState(dir,t.ID)
 	if e!=nil { return e }
 	history,e:=attemptHistory(dir,t.ID,initial)
-	if e!=nil || len(history)!=0 { return errors.New("new automatic retry execution requires a fresh task") }
+	if e!=nil || len(history)!=0 || hasAttemptArchive(dir,t.ID) { return errors.New("automatic retry execution requires a never-sent task") }
 	for attempt:=1; attempt<=maxGenerationAttempts; attempt++ {
 		fmt.Fprintln(os.Stderr,"REQUEST",t.ID,p.Model,p.Protocol,"attempt",attempt,"of",maxGenerationAttempts)
 		e=receive(dir,t.ID,p,c.Defaults.Timeout)
@@ -163,6 +171,9 @@ func executeFreshTask(root,dir string,t Task,p RequestPlan,c LocalConfig) error 
 		if reason=="" { reason=e.Error() }
 		reason=strings.TrimSuffix(reason,"; no automatic resend")
 		reason=strings.TrimSuffix(reason,"; no automatic retry")
+		if s.Response != nil && s.Response.ErrorCode != "" && !strings.Contains(reason,s.Response.ErrorCode) {
+			reason += " ("+s.Response.ErrorCode+")"
+		}
 		if !retryableGeneration(dir,t.ID,s) {
 			return fmt.Errorf("%s: generation stopped after attempt %d: %s",t.ID,attempt,reason)
 		}

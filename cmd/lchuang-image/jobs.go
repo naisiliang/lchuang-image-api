@@ -40,6 +40,7 @@ type Manifest struct {
 	Version       string `json:"version"`
 	JobID         string `json:"job_id"`
 	Created       string `json:"created"`
+	MaxAttempts   int    `json:"max_attempts,omitempty"`
 	Tasks         []Task `json:"tasks"`
 }
 type State struct {
@@ -356,8 +357,15 @@ func taskSpec(dir string, t Task) (Spec, error) {
 	}
 	return s, nil
 }
-func createJob(root, output string, b Binding, c LocalConfig, r Registry, specs []Spec) (string, Manifest, error) {
+func createJob(root, output string, b Binding, c LocalConfig, r Registry, specs []Spec, attemptLimit ...int) (string, Manifest, error) {
 	var m Manifest
+	limit := maxGenerationAttempts
+	if len(attemptLimit) > 0 {
+		limit = attemptLimit[0]
+	}
+	if limit != 1 && limit != maxGenerationAttempts {
+		return "", m, errors.New("invalid generation attempt limit")
+	}
 	if len(specs) < 1 || len(specs) > maxTasks {
 		return "", m, errors.New("job must contain 1..100 tasks")
 	}
@@ -394,7 +402,7 @@ func createJob(root, output string, b Binding, c LocalConfig, r Registry, specs 
 	if e = os.Mkdir(dir, 0700); e != nil {
 		return "", m, e
 	}
-	m = Manifest{SchemaVersion: jobSchemaVersion, Version: version, JobID: id, Created: timeNow()}
+	m = Manifest{SchemaVersion: jobSchemaVersion, Version: version, JobID: id, Created: timeNow(), MaxAttempts: limit}
 	complete := false
 	defer func() {
 		if !complete {
@@ -464,6 +472,9 @@ func loadJob(dir string) (Manifest, error) {
 	}
 	if (m.SchemaVersion != jobSchemaVersion && !(m.SchemaVersion == 0 && m.Version == "3.0.0-rc.1")) || len(m.Tasks) < 1 || len(m.Tasks) > maxTasks {
 		return m, errors.New("unsupported job schema or task count")
+	}
+	if m.MaxAttempts != 0 && m.MaxAttempts != 1 && m.MaxAttempts != maxGenerationAttempts {
+		return m, errors.New("invalid job attempt limit")
 	}
 	for i, t := range m.Tasks {
 		if !safeName.MatchString(t.Spec.Name) || t.ID != fmt.Sprintf("%03d-%s", i+1, t.Spec.Name) {
@@ -785,6 +796,11 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 			s.Status = "needs_review"
 			s.Error = reason
 			a.Warnings = append(a.Warnings, reason)
+		} else if (t.Plan.Protocol == "openai" || t.Plan.Protocol == "openai-responses") && t.Spec.Resolution != "" {
+			nw, nh, err := dimensions(t.Plan.NativeSize)
+			if err == nil && nw > 0 && nh > 0 && (in.Width != nw || in.Height != nh) {
+				a.Warnings = append(a.Warnings, fmt.Sprintf("Gateway returned %dx%d rather than requested %dx%d; native tier minimum and aspect satisfied, actual pixels retained in metadata.", in.Width, in.Height, nw, nh))
+			}
 		}
 		if (t.Spec.Background == "transparent" && !a.HasTransparency) || (t.Spec.Background == "opaque" && a.HasTransparency) {
 			s.Status = "needs_review"
@@ -843,7 +859,7 @@ func effectiveState(dir string, t Task, s State) State {
 			s.Error = "verified complete response awaiting local commit; no paid request"
 			return s
 		}
-		if s.Status == "pending" && (hasPartial(dir, t.ID) || s.Response != nil) {
+		if s.Status == "pending" && (hasPartial(dir, t.ID) || s.Response != nil || hasAttemptArchive(dir, t.ID)) {
 			s.Status = "unknown"
 			s.Error = "prior response evidence exists; no automatic resend"
 			return s
@@ -985,7 +1001,7 @@ func runJobPolicy(root, dir string, b Binding, c LocalConfig, r Registry, recove
 			}
 			continue
 		}
-		if s.Status != "pending" || hasPartial(dir, t.ID) || s.Response != nil {
+		if s.Status != "pending" || hasPartial(dir, t.ID) || s.Response != nil || hasAttemptArchive(dir, t.ID) {
 			blocked = true
 			stop = errors.New("prior request incomplete or failed; never automatically resend")
 			continue
@@ -1030,7 +1046,7 @@ func runJobPolicy(root, dir string, b Binding, c LocalConfig, r Registry, recove
 			stop = e
 			break
 		}
-		if autoRetry {
+		if autoRetry && m.MaxAttempts == maxGenerationAttempts {
 			e = executeFreshTask(root, dir, t, p, currentConfig)
 		} else {
 			fmt.Fprintln(os.Stderr, "REQUEST", t.ID, p.Model, p.Protocol)
@@ -1067,6 +1083,7 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 		if e != nil {
 			return rep, e
 		}
+		recorded := s
 		s = effectiveState(dir, t, s)
 		rep.StatusCounts[s.Status]++
 		if s.Status == "unknown" {
@@ -1083,7 +1100,7 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 		if has([]string{"needs_review", "recoverable", "integrity_failed"}, s.Status) {
 			rep.NeedsReview++
 		}
-		attempts, e := attemptHistory(dir, t.ID, s)
+		attempts, e := attemptHistory(dir, t.ID, recorded)
 		if e != nil {
 			return rep, e
 		}

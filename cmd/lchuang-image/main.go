@@ -323,7 +323,7 @@ func execute(args []string) error {
 			return errors.New("--job required")
 		}
 		job, _ = filepath.Abs(job)
-		rep, e := runJob(*root, job, b, c, r, false, cont)
+		rep, e := runJobPolicy(*root, job, b, c, r, false, cont, true)
 		printJSON(rep)
 		return e
 	}
@@ -403,7 +403,11 @@ func execute(args []string) error {
 			specs = append(specs, s)
 		}
 	}
-	dir, _, e := createJob(*root, out, b, c, r, specs)
+	limit := maxGenerationAttempts
+	if noRetry || cmd == "retry" {
+		limit = 1
+	}
+	dir, _, e := createJob(*root, out, b, c, r, specs, limit)
 	if e != nil {
 		return e
 	}

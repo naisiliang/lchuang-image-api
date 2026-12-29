@@ -54,3 +54,7 @@ Run `review --job DIR --task TASK-ID --review-file FILE`. The saved review inclu
 ### Automatic generation retry
 
 New `run` / `batch` automatically make at most three attempts per image (two retries), stopping on a verified successful image. Use `--no-retry` on run/batch and their offline plan commands to use one attempt. The executor handles retries; do not implement a second retry loop in Codex. Read `report.json` task `attempts` for safe error diagnostics. Historical jobs are not automatically retried by `resume`/`recover`. See reliability.md for eligible failures and stop conditions.
+
+### rc.4 resolution and resume contract
+
+A GPT resolution tier requests a minimum native raster and matching aspect, not exact equality to the gateway size parameter. Larger valid same-aspect originals satisfy the tier; the actual dimensions and any local transformations are reported. Use --size for exact final pixels, --resize native for strict GPT native matching. Never pass an undersized or wrong-aspect native raster as meeting the tier. New manifests store max_attempts (1 or 3); resume inherits it for never-sent tasks without response/attempt evidence. Legacy manifests remain single-attempt. Recover remains local.

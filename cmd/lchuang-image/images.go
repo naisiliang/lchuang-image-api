@@ -70,9 +70,10 @@ type Artifact struct {
 }
 
 // Native tiers describe upstream pixels, not the locally resized result. For
-// GPT Images an explicit tier maps to an exact requested native size. For
-// Gemini tiers, use a conservative long-edge floor; this is a lower-bound
-// check, not proof of optical detail or a model's exact advertised dimensions.
+// GPT tier requests use a conservative minimum native raster contract, not
+// exact equality with the gateway's requested size parameter. Strict native
+// mode still requires exact dimensions. Gemini uses its documented tier floor.
+// Neither check is proof of optical detail.
 func nativeMismatch(s Spec, p RequestPlan, w, h int) string {
 	if w <= 0 || h <= 0 {
 		return "native dimensions unavailable; review required"
@@ -83,8 +84,17 @@ func nativeMismatch(s Spec, p RequestPlan, w, h int) string {
 			if e != nil || nw == 0 || nh == 0 {
 				return "native size cannot be verified"
 			}
-			if w != nw || h != nh {
-				return fmt.Sprintf("native pixel mismatch: requested %dx%d, received %dx%d; local resize does not satisfy native request", nw, nh, w, h)
+			if s.Resize == "native" {
+				if w != nw || h != nh {
+					return fmt.Sprintf("native pixel mismatch: requested %dx%d, received %dx%d; strict native mode requires exact pixels", nw, nh, w, h)
+				}
+			} else {
+				if w < nw || h < nh {
+					return fmt.Sprintf("native tier below requested pixel floor %dx%d: received %dx%d; local upscale does not satisfy native tier", nw, nh, w, h)
+				}
+				if absRatio(w, h, float64(nw)/float64(nh)) > .025 {
+					return fmt.Sprintf("native aspect mismatch: requested %dx%d, received %dx%d", nw, nh, w, h)
+				}
 			}
 		}
 		return ""
