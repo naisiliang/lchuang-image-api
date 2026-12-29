@@ -47,7 +47,7 @@ backup=$(find "$parent" -mindepth 2 -maxdepth 2 -type d -path "$parent/.lchuang-
 sh "$stage/rollback.sh" --skills-dir "$skills" --backup-path "$backup" --yes
 [ -f "$installed/rollback-fixture.txt" ]
 assert_surface "$installed/bin/lchuang-image" "$installed"
-printf '%s' 'rollback fixture' | cmp - "$installed/rollback-fixture.txt"
+printf '%s\n' 'prior installation marker' | cmp - "$installed/rollback-fixture.txt"
 # Invalid new configuration must leave prior installed directory byte-for-byte intact.
 printf '%s' '{"gateway":{"base_url":"https://a.invalid/v1","base_url":"https://b.invalid/v1"}}' > "$temp/bad.json"
 if sh "$stage/install.sh" --skills-dir "$skills" --local-config "$temp/bad.json" --approve-gateway; then exit 1; fi
