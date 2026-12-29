@@ -12,6 +12,16 @@ Isolated branch `codex/v3-stable-readiness-review`; the clean package source use
 - Local Windows `go test -race -count=1 ./...` was BLOCKED: the test executable exits `0xc0000139` before tests start with the installed MinGW 8.1 runtime. Prepending its runtime directory did not change the result. The Linux candidate workflow race job remains required; this host result is not counted as a test failure or pass.
 - Git for Windows Bash passed `sh -n` for `install.sh`, `rollback.sh`, and `test-install-posix.sh`. POSIX installation/rollback could not execute here because the package contains Linux/macOS binaries; native Linux/macOS jobs remain required.
 
+## Final three-platform and package workflow verification (2026-12-29)
+
+Source commit `014a58f8133e013dda1bbd3d89e4ce007f4d1b6d` passed [Core CI run 52531999906](https://github.com/naisiliang/lchuang-image-api/actions/runs/52531999906) on `windows-latest`, `ubuntu-latest`, and `macos-15-intel`. This includes native Windows x64 and POSIX x64 install, upgrade, explicit rollback, `bind`, offline `doctor`, `version`, `capabilities`, and fixture config/auth byte comparisons. Linux race, local 100-request mock, and offline audit steps passed in Core CI.
+
+[Candidate release run 52532043721](https://github.com/naisiliang/lchuang-image-api/actions/runs/52532043721) passed Windows package verification (amd64 and arm64), Ubuntu and macOS core/package checks, module and archive safety checks, and native POSIX installation smoke. Its `publish` job was skipped because this was a review branch, so it created no Release or tag. Windows ARM64 and Apple Silicon remain cross-build-only; they were not run natively.
+
+The two earlier CI failures on this source increment were retained: run 52529326940/52529434568 exposed whitespace-sensitive JSON assertions, and run 52531181538/52531229239 exposed a rollback fixture whose expected bytes did not match its setup. The assertions were corrected without removing checks. Local Git Bash `-n`, formatted/compact JSON matcher cases, and the exact rollback-marker byte comparison passed before the final workflow runs. This Windows host did not execute the Linux/macOS archives locally.
+
+No real image request, model-list query, or gateway request was made. The installed Skill remains `3.0.0-rc.2`; actual `config.toml` and `auth.json` SHA-256 values matched the recorded pre-existing hashes. No stable tag or formal Release was created.
+
 Historical records below describe earlier source snapshots and are retained as historical evidence. Their unsupported WebP statements predate the static WebP encoder added in this source increment; current format and color behavior is documented above in `README.md` and the updated Skill references.
 
 ## Release checkout normalization follow-up

@@ -4,6 +4,12 @@ Status: NOT READY. Keep `skill/lchuang-image-api/VERSION` at its current release
 
 The phase-by-phase work record is `STABLE_READINESS_REPORT.md`. The zero-call live matrix and authorization prerequisites are in `REAL_GATEWAY_ACCEPTANCE_PLAN.md`.
 
+## Current Evidence
+
+Source commit `014a58f8133e013dda1bbd3d89e4ce007f4d1b6d` passed [three-platform Core CI](https://github.com/naisiliang/lchuang-image-api/actions/runs/52531999906) and [candidate package verification](https://github.com/naisiliang/lchuang-image-api/actions/runs/52532043721). Native Windows x64, Linux amd64, and macOS Intel install/upgrade/rollback smoke checks passed. Windows ARM64 and Apple Silicon remain cross-build-only. The candidate workflow's `publish` job was skipped on the review branch.
+
+This evidence covers packaging and offline installation behavior only. It does not close the unresolved historical billing status, establish current GPT/Gemini gateway compatibility, or replace human image review.
+
 ## Required Gates
 
 1. **Source and package integrity:** exact clean source commit; locked module verification and vulnerability scan; Windows amd64/arm64, Linux amd64, and macOS amd64 archives; `BUILD-INFO.json`; per-archive SHA-256 and aggregate `SHA256SUMS`; allowlist checks with symlink rejection; no config, auth, tests, reference images, task data, responses, or private files in an archive.
