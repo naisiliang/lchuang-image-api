@@ -2,13 +2,13 @@
 
 ## Stable readiness local verification (2026-12-29)
 
-Isolated branch `codex/v3-stable-readiness-review`, based on `3c9e0912e1a0bbf828dcb2e35345fd65c3870876`; verified Go toolchain `go1.26.0 windows/amd64`. No real image/model requests, no installed Skill changes, and no Codex config/auth writes.
+Isolated branch `codex/v3-stable-readiness-review`; the clean package source used for the local archive run is commit `5e8e84a`, built with verified Go toolchain `go1.26.0 windows/amd64`. No real image/model requests, no installed Skill changes, and no Codex config/auth writes.
 
 - `go test -count=1 ./...`: PASS. `go test -count=1 -cover ./...`: PASS, 74.4% statement coverage. `go vet ./...` and `go mod verify`: PASS.
 - `python scripts/test-release-support.py -v`: 4 cases run, 2 PASS and 2 skipped because Windows symlink privilege is unavailable; no failures. The exact symlink rejection cases remain for native Linux CI.
 - Windows amd64 package from the isolated archive: SHA-256 sidecar PASS; PowerShell 5.1 and PowerShell 7 smoke sequences PASS. Each sequence used synthetic config/auth, exercised bind, doctor, version, local GPT/Gemini capabilities, install, upgrade, explicit rollback, independent config, malformed config rejection, and unchanged fixture hashes. No gateway HTTP request was sent.
-- Four local candidate archives built with Go 1.26.0: Windows amd64/arm64 ZIP and Linux amd64/macOS amd64 tar.gz. Archive member inventory and per-archive SHA-256 checks passed; `BUILD-INFO.json` was present and private/config/test paths were absent. These pre-commit archives report `tracked_source_clean=false`; they are preliminary local artifacts and must be rebuilt from the final clean commit. Windows ARM64 and POSIX packages were not executed natively on this host.
-- `SHA256SUMS` was generated and verified locally for the four preliminary archives. The candidate workflow will regenerate and publish the aggregate from clean CI artifacts.
+- Four local candidate archives built from clean commit `5e8e84a` with Go 1.26.0: Windows amd64/arm64 ZIP and Linux amd64/macOS amd64 tar.gz. Each `BUILD-INFO.json` identifies the exact source commit and reports `tracked_source_clean=true`; archive members exactly match staging inventories, the WebP encoder license is present, private/config/test paths are absent, tar executables have executable mode, and all four `.sha256` sidecars match.
+- `dist/SHA256SUMS` was generated and verified locally for the four clean archives. The candidate workflow will regenerate and attach the aggregate from its clean CI artifacts. Windows ARM64 and POSIX packages were cross-built but not executed natively on this host.
 - Local Windows `go test -race -count=1 ./...` was BLOCKED: the test executable exits `0xc0000139` before tests start with the installed MinGW 8.1 runtime. Prepending its runtime directory did not change the result. The Linux candidate workflow race job remains required; this host result is not counted as a test failure or pass.
 - Git for Windows Bash passed `sh -n` for `install.sh`, `rollback.sh`, and `test-install-posix.sh`. POSIX installation/rollback could not execute here because the package contains Linux/macOS binaries; native Linux/macOS jobs remain required.
 
