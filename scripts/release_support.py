@@ -71,8 +71,12 @@ def write_build_info(root, stage, exe, version, target_os, target_arch):
     except (OSError, subprocess.CalledProcessError):
         commit, clean = 'unknown', False
     ci_commit = os.environ.get('GITHUB_SHA')
-    if ci_commit and (ci_commit != commit or not clean):
-        raise RuntimeError('CI build source differs from the checked-out commit')
+    if ci_commit and ci_commit != commit:
+        raise RuntimeError('CI source commit differs from GITHUB_SHA')
+    if ci_commit and not clean:
+        # Names and Git status only; never print file contents or environment.
+        changed = subprocess.check_output(['git','diff','--name-status','HEAD','--'], cwd=root, text=True)
+        raise RuntimeError('CI tracked source differs from checkout: '+changed[:4000].strip())
     files = []
     for p in sorted(stage.rglob('*')):
         if p.is_symlink():
