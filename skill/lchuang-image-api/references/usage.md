@@ -1,11 +1,11 @@
 # CLI quick reference
 Run from any working directory, using the actual executable in the installed skill. `doctor` is offline; `models --family openai|gemini` optionally makes a read-only authenticated request to the approved gateway. Listing does not prove image capability. `plan` is offline and shows a sanitized request plan (no prompt, keys or Base64). `run` sends one request per task; `--n` 1..100 repeats a prompt serially. `batch --plan FILE` accepts a JSON document with optional `defaults` (same fields as a task), `shared_images`, and `tasks`. Paths in batch files are relative to that file, or absolute. Explicit task fields override batch defaults, including false and empty arrays/strings; omit to inherit. Shared reference images always remain included. Null/duplicate fields are rejected. Each task needs a prompt after inheritance; `name` is an ASCII filename slug. Shared references are included in every task; inputs are copied and SHA-256 checked.
 
-Task fields: `model`, `family`, `protocol`, `prompt`, `images`, `mask`, `ratio`, `resolution`, `size`, `quality`, `background`, `format` (png/jpeg), `resize` (pad/crop/stretch/native), `allow_upscale`, `workflow`, `no_optimize`, `preserve`, `negative`, `name`.
+Task fields: `model`, `family`, `protocol`, `prompt`, `images`, `mask`, `ratio`, `resolution`, `size`, `quality`, `background`, `format` (png/jpeg/static lossless webp), `resize` (pad/crop/stretch/native), `allow_upscale`, `workflow`, `no_optimize`, `preserve`, `negative`, `name`.
 
 `--resolution 1K/2K/4K/8K` means native tier request, independent of exact local delivery size. Explicit GPT tier checks requested native pixels; Gemini checks a conservative long-edge floor and native ratio. Native mismatch remains needs_review even after local upscale; these are technical checks, not optical resolution certification. `--size WIDTHxHEIGHT` means exact delivered size if possible with verified processing. `--resize pad` is the default, no crop, no upscaling unless explicitly authorized. A raw image requiring upscale is retained and marked needs_review; no new paid request is required. Native images and final images are separate. Exact pixel bounds: 64..8192 per axis, <=64 Mi pixels, ratio 1:8..8:1. Gateway and model capabilities can be narrower.
 
-`--out-dir DIR` sets a parent; results are isolated in a unique job folder. The report lists task IDs, paths and native/final sizes; `contact-sheet.jpg` previews up to 36 tasks. A report's relative `file` paths are relative to `job`. Output files are never reused across jobs. Results may contain more images than expected if gateway returned multiple; no further requests are made for these.
+`--out-dir DIR` sets a parent; results are isolated in a unique job folder. The report lists task IDs, paths and native/final sizes; `contact-sheet.jpg` previews up to 36 tasks. `quality-report.json` starts at `needs_review`; a technical PASS does not mean visual PASS. A report's relative `file` paths are relative to `job`. Output files are never reused across jobs. The output root allows at most 100 stored jobs and each job directory is bounded to 2 GiB; a limit stops writes and preserves history. Results may contain more images than expected if gateway returned multiple; no further requests are made for these.
 
 `status --job DIR` checks current artifact hashes and builds report; missing files with preserved raw response are recoverable, damaged files without a usable response are integrity_failed. Move conflicting files aside before local recovery. `recover --job DIR` reads complete stored responses; `recover --job DIR --allow-upscale` explicitly authorizes local upscaling of a retained original without a new paid POST; if explicit URL downloads are enabled it may fetch an image without sending an API key. `resume --job DIR` processes stored results and only submits pending tasks. A prior uncertain or failed task blocks later unsent tasks unless human explicitly requests `--continue-pending`; it never retries the failed task. Pending rc.1 tasks must first be reviewed and explicitly adopted via `migrate --job DIR` (type MIGRATE, no paid request); completed tasks and stored responses are recoverable without migration. New plans have a schema version independent of app version and a deterministic request fingerprint; edits to prompts/parameters/references block pending sends. `retry --job DIR --task ID` requires human confirmation and makes a new job; inspect billing first. `unlock --job DIR` requires confirmation and is only for stale locks after the previous process is definitely stopped. Do not delete a raw response or manifest to force regeneration.
 
@@ -23,6 +23,30 @@ Use the installed native executable. PowerShell examples use `& $exe`; on POSIX 
 
 New workflow IDs: `product-macro`, `editorial-layout`, `architecture`. Existing built-in prompt guidance is unchanged. If an older pending task used one of these names as an unknown custom workflow, its newly built request fingerprint can differ; it will be blocked rather than silently sent with changed wording.
 
+### Human visual review
+
+After actually viewing every delivered image, create a UTF-8 review file. `status` must be `pass` or `needs_review`; a pass requires integer scores from 8 through 10 for all nine criteria: `composition`, `subject_clarity`, `lighting`, `material_realism`, `color_harmony`, `commercial_quality`, `prompt_adherence`, `identity_consistency`, and `ecommerce_use`.
+
+```json
+{
+  "reviewer": "reviewer name",
+  "status": "pass",
+  "criteria": {
+    "composition": 8,
+    "subject_clarity": 8,
+    "lighting": 8,
+    "material_realism": 8,
+    "color_harmony": 8,
+    "commercial_quality": 8,
+    "prompt_adherence": 8,
+    "identity_consistency": 8,
+    "ecommerce_use": 8
+  }
+}
+```
+
+Run `review --job DIR --task TASK-ID --review-file FILE`. The saved review includes the verified artifact hashes. If an image changes later, the review becomes stale and `needs_review` returns. A score is a recorded human judgement, not an automated quality certification.
+
 ### Offline raster preparation
 
-`prepare-image --input FILE --output NEW.png` (or NEW.jpg) checks PNG/JPEG/static WebP and normalizes EXIF orientation. It refuses existing destination files and preserves source bytes. No API request. WebP decode/input is supported; WebP encode is not. Animated WebP/APNG is rejected. ICC or non-sRGB metadata and CMYK are not silently converted: original bytes remain valid for unchanged delivery, but transformation requires a verified external color conversion. A rotated result's native width/height refer to the encoded source, not the local orientation-adjusted raster. References with non-normal EXIF orientation require a prepared copy and a correspondingly aligned mask; existing pending tasks are not silently modified.
+`prepare-image --input FILE --output NEW.png` (or `.jpg`, `.webp`) checks PNG/JPEG/static WebP and normalizes EXIF orientation. It refuses existing destination files and preserves source bytes. No API request. Static WebP encode is lossless; animated WebP/APNG/GIF is rejected. ICC, explicit sRGB, non-sRGB PNG metadata, and CMYK are not silently converted: unchanged delivery preserves original bytes, while transformations that would lose/reinterpret metadata are refused. There is no bundled ICC-to-sRGB or CMYK-to-RGB conversion. A rotated result's native width/height refer to the encoded source, not the local orientation-adjusted raster. References with non-normal EXIF orientation require a prepared copy and a correspondingly aligned mask; existing pending tasks are not silently modified.

@@ -22,6 +22,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/HugoSmits86/nativewebp"
 )
 
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
@@ -161,7 +163,7 @@ func processImage(in InputImage, s Spec, p RequestPlan) ([]byte, Artifact, error
 }
 func processVerifiedImage(in InputImage, im image.Image, s Spec, p RequestPlan) ([]byte, Artifact, error) {
 	a := Artifact{NativeWidth: in.Width, NativeHeight: in.Height}
-	if s.Format != "png" && s.Format != "jpeg" {
+	if s.Format != "png" && s.Format != "jpeg" && s.Format != "webp" {
 		return nil, a, errors.New("unsupported delivery format")
 	}
 	var e error
@@ -177,10 +179,10 @@ func processVerifiedImage(in InputImage, im image.Image, s Spec, p RequestPlan) 
 	}
 	willTransform := m.Orientation != 1 || s.Format != in.Format || (w > 0 && (w != displayW || h != displayH)) || (s.Format == "jpeg" && srcAlpha)
 	_, cmyk := im.(*image.CMYK)
-	if willTransform && (m.ICC || m.OtherColor || cmyk) {
+	if willTransform && (m.ICC || m.SRGB || m.OtherColor || cmyk) {
 		return nil, a, errors.New("color-managed source requires external verified color conversion; original retained, no silent ICC/profile loss")
 	}
-	if m.ICC || m.OtherColor {
+	if m.ICC || m.SRGB || m.OtherColor {
 		a.Warnings = append(a.Warnings, "Original color metadata retained; color appearance not certified.")
 	}
 	if m.Orientation != 1 {
@@ -244,9 +246,12 @@ func processVerifiedImage(in InputImage, im image.Image, s Spec, p RequestPlan) 
 	data := in.Data
 	if a.Transformed || s.Format != in.Format {
 		var buf bytes.Buffer
-		if s.Format == "jpeg" {
+		switch s.Format {
+		case "jpeg":
 			e = jpeg.Encode(&buf, out, &jpeg.Options{Quality: 95})
-		} else {
+		case "webp":
+			e = nativewebp.Encode(&buf, out, nil)
+		default:
 			e = png.Encode(&buf, out)
 		}
 		if e != nil {

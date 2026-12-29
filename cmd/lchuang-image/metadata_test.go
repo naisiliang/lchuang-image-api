@@ -118,6 +118,20 @@ func TestRasterMetadataTransforms(t *testing.T) {
 	if _, _, e = processVerifiedImage(in, im, Spec{Format: "jpeg", Resize: "native"}, RequestPlan{}); e == nil {
 		t.Fatal("ICC conversion accepted")
 	}
+	if _, _, e = processVerifiedImage(in, im, Spec{Format: "webp", Resize: "native"}, RequestPlan{}); e == nil {
+		t.Fatal("ICC-to-WebP conversion accepted without color management")
+	}
+	srgb := metaPNG(t, metaPNGChunk("sRGB", []byte{0}))
+	in, im, e = decodeVerified(srgb)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if out, a, e = processVerifiedImage(in, im, Spec{Format: "png", Resize: "native"}, RequestPlan{}); e != nil || a.Transformed || !bytes.Equal(out, srgb) {
+		t.Fatal("explicit sRGB source was not preserved byte-for-byte", e)
+	}
+	if _, _, e = processVerifiedImage(in, im, Spec{Format: "webp", Resize: "native"}, RequestPlan{}); e == nil {
+		t.Fatal("explicit sRGB metadata loss was not blocked")
+	}
 	gamma := metaPNG(t, metaPNGChunk("gAMA", []byte{0, 0, 0x80, 0}))
 	in, im, e = decodeVerified(gamma)
 	if e != nil {
@@ -169,6 +183,18 @@ func TestRasterJPEGAndPrepareOffline(t *testing.T) {
 	old, _ := os.ReadFile(p)
 	if !bytes.Equal(old, raw) {
 		t.Fatal("source modified")
+	}
+	webp := filepath.Join(dir, "new.webp")
+	if e = prepareImageCommand([]string{"--input", p, "--output", webp}); e != nil {
+		t.Fatal(e)
+	}
+	preparedWebP, e := os.ReadFile(webp)
+	if e != nil {
+		t.Fatal(e)
+	}
+	webpImage, e := inspectImage(preparedWebP)
+	if e != nil || webpImage.Format != "webp" || webpImage.Width != 3 || webpImage.Height != 2 {
+		t.Fatalf("prepared WebP invalid: %+v %v", webpImage, e)
 	}
 	if prepareImageCommand([]string{"--input", p, "--output", q}) == nil || prepareImageCommand([]string{"--input", p, "--output", p}) == nil {
 		t.Fatal("overwrite accepted")

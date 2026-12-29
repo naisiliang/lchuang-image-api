@@ -434,6 +434,13 @@ func readInputs(s Spec, cap Capability) ([]InputImage, *InputImage, error) {
 	}
 	return imgs, &im, nil
 }
+func modelOutputFormat(format string) string {
+	if format == "webp" {
+		return "png"
+	}
+	return format
+}
+
 func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approved bool) (RequestPlan, error) {
 	var p RequestPlan
 	s = defaults(s, c)
@@ -461,8 +468,8 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 	if len(strings.TrimSpace(s.Prompt)) == 0 || len(s.Prompt) > 64000 {
 		return p, errors.New("prompt must be 1..64000 bytes")
 	}
-	if !has([]string{"png", "jpeg"}, s.Format) {
-		return p, errors.New("verified output formats are PNG/JPEG; static WebP input is supported, WebP encoding is unavailable")
+	if !has([]string{"png", "jpeg", "webp"}, s.Format) {
+		return p, errors.New("format must be PNG, JPEG or static lossless WebP")
 	}
 	if !has([]string{"pad", "crop", "native", "stretch"}, s.Resize) {
 		return p, errors.New("resize must be pad, crop, native or stretch")
@@ -470,8 +477,8 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 	if s.Background != "" && !has([]string{"transparent", "opaque"}, s.Background) {
 		return p, errors.New("invalid background")
 	}
-	if s.Background == "transparent" && s.Format != "png" {
-		return p, errors.New("transparent output requires PNG")
+	if s.Background == "transparent" && !has([]string{"png", "webp"}, s.Format) {
+		return p, errors.New("transparent output requires PNG or WebP")
 	}
 	if s.Background != "" && !cap.Background {
 		return p, errors.New("explicit background capability unverified; use a verified registry profile")
@@ -689,7 +696,7 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 			if ep.Revision == "" {
 				return p, errors.New("Gemini Interactions is explicit-only and requires api_revision in gateway config")
 			}
-			rf := map[string]any{"type": "image", "mime_type": "image/" + s.Format}
+			rf := map[string]any{"type": "image", "mime_type": "image/" + modelOutputFormat(s.Format)}
 			if aspect != "" {
 				rf["aspect_ratio"] = aspect
 			}

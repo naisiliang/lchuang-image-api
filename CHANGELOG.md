@@ -2,7 +2,10 @@
 
 ## 3.0.0-rc.3 — response reliability candidate
 
-- Decode static WebP input and original responses using a pinned Go image module; keep PNG/JPEG delivery encoders. Normalize EXIF orientation offline without overwriting originals; preserve embedded profiles on unchanged bytes and refuse unverified ICC/CMYK transformations.
+- Decode static WebP input and original responses and encode static lossless WebP output using pinned pure-Go modules. Animation remains rejected; no terminal image environment is required.
+- Preserve unchanged source bytes with ICC, sRGB, non-sRGB PNG metadata, or CMYK. Reject transformations that would reinterpret or drop those profiles; full ICC/CMYK conversion is not implemented.
+- Add hash-bound human visual reviews and standardized quality reports. New output stays `needs_review` until an actual reviewer scores all nine criteria; technical integrity is separate from visual suitability.
+- Bound storage to 100 jobs per output root and 2 GiB per job, with explicit stale root lock handling and no automatic history deletion. Add an explicit POSIX rollback command.
 - Allowlist public release files, reject package symlinks, record build inventory, verify module checksums and run vulnerability scanning; prepare verified native x64 POSIX archives and GitHub provenance for candidate releases. Final stable promotion remains manual after acceptance.
 
 - Add offline batch-plan, local model capabilities and independent job audit; detect technical delivery faults and exact duplicates without claiming semantic visual verification or resending requests.
@@ -13,7 +16,7 @@
 - Journal response headers and phase timings before consuming the response body. Keep bounded private partial response files, distinguish read, cap and storage errors, record observed bytes and SHA-256, and never treat incomplete transport as a delivered image.
 - Verify complete response markers and hashes before local promotion/recovery; no automatic paid resend. Explicit unknown count, reconciliation guidance and stronger pending-state guards. Keep rc.2/legacy job recovery; no model routing or request fingerprint change.
 - Exercise truncated HTTP 200, timeout, declared/body caps, simulated write failure, abrupt process kill, cross-process locking, verified recovery and legacy jobs using local fixtures only.
-- Avoid redundant full image decoding in unchanged delivery and contact sheets; synthetic 4K/8K unchanged image checks. Keep existing supported raster formats and pixel bounds.
+- Avoid redundant full image decoding in unchanged delivery and contact sheets; synthetic 4K/8K unchanged image checks. Keep PNG/JPEG/static WebP pixel checks and documented format limits.
 - Add on-demand commercial product series and safe recovery guides. Production quality, live rc.3 gateway and platform checks remain separate release gates.
 
 ## 3.0.0-rc.2 — stability release candidate

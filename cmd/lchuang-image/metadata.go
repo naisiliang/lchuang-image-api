@@ -17,6 +17,7 @@ import (
 type rasterMetadata struct {
 	Orientation int  `json:"exif_orientation"`
 	ICC         bool `json:"embedded_icc"`
+	SRGB        bool `json:"explicit_srgb"`
 	OtherColor  bool `json:"other_color_encoding"`
 	Animated    bool `json:"animated"`
 	exifSeen    bool
@@ -84,7 +85,7 @@ func inspectMetadata(b []byte) (rasterMetadata, error) {
 	bad := errors.New("invalid raster metadata framing")
 	switch {
 	case len(b) >= 8 && bytes.Equal(b[:8], []byte("\x89PNG\r\n\x1a\n")):
-		var gammaOrChroma, srgb bool
+		var gammaOrChroma bool
 		end := false
 		for p := 8; p < len(b); {
 			if len(b)-p < 12 {
@@ -108,7 +109,7 @@ func inspectMetadata(b []byte) (rasterMetadata, error) {
 			case "gAMA", "cHRM":
 				gammaOrChroma = true
 			case "sRGB":
-				srgb = true
+				m.SRGB = true
 			case "cICP", "mDCv", "cLLi":
 				m.OtherColor = true
 			case "acTL", "fcTL", "fdAT":
@@ -129,7 +130,7 @@ func inspectMetadata(b []byte) (rasterMetadata, error) {
 		if !end {
 			return m, bad
 		}
-		m.OtherColor = m.OtherColor || (gammaOrChroma && !srgb)
+		m.OtherColor = m.OtherColor || (gammaOrChroma && !m.SRGB)
 	case len(b) >= 2 && b[0] == 0xff && b[1] == 0xd8:
 		// JPEG metadata is defined in the header before the first scan. Do not
 		// search compressed pixel data for marker-like byte strings.
@@ -264,7 +265,7 @@ func prepareImageCommand(args []string) error {
 	f := flag.NewFlagSet("prepare-image", flag.ContinueOnError)
 	_ = f.String("skill-dir", skillRoot(), "unused; offline command")
 	input := f.String("input", "", "source raster")
-	output := f.String("output", "", "new PNG or JPEG file")
+	output := f.String("output", "", "new PNG, JPEG or static lossless WebP file")
 	if e := f.Parse(args); e != nil {
 		if errors.Is(e, flag.ErrHelp) {
 			return nil
@@ -280,8 +281,10 @@ func prepareImageCommand(args []string) error {
 		format = "png"
 	case ".jpg", ".jpeg":
 		format = "jpeg"
+	case ".webp":
+		format = "webp"
 	default:
-		return errors.New("output must end in .png, .jpg or .jpeg")
+		return errors.New("output must end in .png, .jpg, .jpeg or .webp")
 	}
 	if _, e := os.Lstat(*output); !os.IsNotExist(e) {
 		return errors.New("destination already exists or cannot be inspected; choose a new file")

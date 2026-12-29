@@ -33,16 +33,17 @@ func confirm(word string) bool {
 }
 func usage() {
 	fmt.Fprintln(os.Stderr, "lchuang-image-api "+version+`
-Commands: doctor, bind, plan, run, batch, batch-plan, audit, capabilities, prepare-image, resume, recover, status, migrate, retry, unlock, models, version
+Commands: doctor, bind, plan, run, batch, batch-plan, audit, capabilities, prepare-image, review, resume, recover, status, migrate, retry, unlock, models, version
 Every command accepts --skill-dir PATH (otherwise parent of bin directory).
 Install/bind is a human-only action. plan/doctor never send network requests.
 run --prompt TEXT [--model ID] [--ratio 16:9] [--resolution 2K] [--size 1920x1080]
     [--image FILE repeated] [--mask FILE] [--n COUNT] [--out-dir DIR]
-    [--workflow product-detail] [--format png|jpeg] [--resize pad|crop|stretch|native]
+    [--workflow product-detail] [--format png|jpeg|webp] [--resize pad|crop|stretch|native]
     [--allow-upscale] [--protocol openai|gemini|gemini-v1|gemini-interactions|openai-responses]
 batch --plan FILE [--out-dir DIR]
 resume --job DIR [--continue-pending]; recover --job DIR (no paid POST)
 migrate --job DIR (explicit human approval of legacy pending plans; no paid POST)
+review --job DIR --task TASK-ID --review-file FILE (manual visual QA; no network)
 retry --job DIR --task TASK-ID (explicit human approval, creates NEW job)
 Use --help after a command for all flags.`)
 }
@@ -60,7 +61,7 @@ func addSpec(f *flag.FlagSet, s *Spec, imgs *repeatFlag, promptFile *string, n *
 	f.StringVar(&s.Size, "size", "", "exact final pixels or auto")
 	f.StringVar(&s.Quality, "quality", "", "model quality (verified capabilities)")
 	f.StringVar(&s.Background, "background", "", "transparent/opaque/auto")
-	f.StringVar(&s.Format, "format", "", "png or jpeg (local verified encoding)")
+	f.StringVar(&s.Format, "format", "", "png, jpeg or static lossless webp (local verified encoding)")
 	f.StringVar(&s.Resize, "resize", "", "pad/crop/native/stretch")
 	f.BoolVar(&s.AllowUpscale, "allow-upscale", false, "allow local upscale, reported separately")
 	f.StringVar(&s.Workflow, "workflow", "", "professional visual workflow")
@@ -85,6 +86,9 @@ func execute(args []string) error {
 	if cmd == "prepare-image" {
 		return prepareImageCommand(args[1:])
 	}
+	if cmd == "review" {
+		return reviewCommand(args[1:])
+	}
 	if has([]string{"audit", "batch-plan", "capabilities"}, cmd) {
 		return professionalCommand(cmd, args[1:])
 	}
@@ -102,7 +106,7 @@ func execute(args []string) error {
 	var imgs repeatFlag
 	var promptFile, out, planFile, job, task, configPath, authPath, provider, family, localConfigPath string
 	var n int
-	var yes, unapproved, cont, recoverUpscale bool
+	var yes, unapproved, cont, recoverUpscale, unlockRoot bool
 	switch cmd {
 	case "bind":
 		f.StringVar(&configPath, "config", "", "Codex config.toml path or directory")
@@ -119,6 +123,9 @@ func execute(args []string) error {
 		f.StringVar(&out, "out-dir", "", "parent output directory")
 	case "resume", "recover", "status", "unlock", "migrate":
 		f.StringVar(&job, "job", "", "job directory")
+		if cmd == "unlock" {
+			f.BoolVar(&unlockRoot, "output-root", false, "remove a stale output-root creation lock")
+		}
 		if cmd == "recover" {
 			f.BoolVar(&recoverUpscale, "allow-upscale", false, "allow local upscale of saved original, never sends paid request")
 		}
@@ -150,15 +157,18 @@ func execute(args []string) error {
 			return errors.New("--job required")
 		}
 		job, _ = filepath.Abs(job)
-		m, e := loadJob(job)
-		if e != nil {
-			return e
-		}
 		if cmd == "unlock" {
 			if !confirm("UNLOCK") {
 				return errors.New("not confirmed; ensure previous process is stopped first")
 			}
+			if unlockRoot {
+				return unlockOutputRoot(job)
+			}
 			return os.RemoveAll(filepath.Join(job, ".job-lock"))
+		}
+		m, e := loadJob(job)
+		if e != nil {
+			return e
 		}
 		if cmd == "status" {
 			unlock, e := lockJob(job)

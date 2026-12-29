@@ -15,16 +15,39 @@ cp "$config/config.toml" "$temp/config-baseline"; cp "$config/auth.json" "$temp/
 skills="$temp/skills parent"
 sh "$stage/install.sh" --skills-dir "$skills" --config "$config" --approve-gateway
 installed="$skills/lchuang-image-api"
+expected=$(tr -d '\r\n' < "$stage/lchuang-image-api/VERSION")
+assert_surface() {
+  exe=$1
+  root=$2
+  [ "$("$exe" version)" = "$expected" ]
+  doctor=$("$exe" doctor --skill-dir "$root")
+  printf '%s' "$doctor" | grep -q '"status":"PASS"'
+  printf '%s' "$doctor" | grep -q '"network_request":false'
+  caps=$("$exe" capabilities --skill-dir "$root" --model gpt-image-2)
+  printf '%s' "$caps" | grep -q '"model":"gpt-image-2"'
+  printf '%s' "$caps" | grep -q '"family":"openai"'
+  printf '%s' "$caps" | grep -q '"network_request":false'
+}
+assert_surface "$installed/bin/lchuang-image" "$installed"
 cp "$installed/config-paths.json" "$temp/binding-baseline"
+printf '%s\n' 'prior installation marker' > "$installed/rollback-fixture.txt"
 printf '%s\n' '{"defaults":{"format":"jpeg"}}' > "$installed/config.local.json"
 printf '%s\n' '{"my-image-test":{"family":"openai","source":"fixture"}}' > "$installed/registry/user-models.json"
 cp "$installed/config.local.json" "$temp/local-baseline"
 cp "$installed/registry/user-models.json" "$temp/registry-baseline"
 sh "$stage/install.sh" --skills-dir "$skills" --approve-gateway
+assert_surface "$installed/bin/lchuang-image" "$installed"
 cmp "$temp/binding-baseline" "$installed/config-paths.json"
 cmp "$temp/local-baseline" "$installed/config.local.json"
 cmp "$temp/registry-baseline" "$installed/registry/user-models.json"
 cmp "$temp/config-baseline" "$config/config.toml"; cmp "$temp/auth-baseline" "$config/auth.json"
+parent=$(dirname -- "$skills")
+backup=$(find "$parent" -mindepth 2 -maxdepth 2 -type d -path "$parent/.lchuang-backup.*/previous" -print | sort | tail -n 1)
+[ -n "$backup" ] && [ -f "$backup/rollback-fixture.txt" ]
+sh "$stage/rollback.sh" --skills-dir "$skills" --backup-path "$backup" --yes
+[ -f "$installed/rollback-fixture.txt" ]
+assert_surface "$installed/bin/lchuang-image" "$installed"
+printf '%s' 'rollback fixture' | cmp - "$installed/rollback-fixture.txt"
 # Invalid new configuration must leave prior installed directory byte-for-byte intact.
 printf '%s' '{"gateway":{"base_url":"https://a.invalid/v1","base_url":"https://b.invalid/v1"}}' > "$temp/bad.json"
 if sh "$stage/install.sh" --skills-dir "$skills" --local-config "$temp/bad.json" --approve-gateway; then exit 1; fi

@@ -4,18 +4,33 @@ $ErrorActionPreference='Stop'
 $Stage=[IO.Path]::GetFullPath($Stage)
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('lchuang-installer-'+[Guid]::NewGuid().ToString('N'))
 $cfg=Join-Path $temp ('config '+[char]0x914D+[char]0x7F6E);$skills=Join-Path $temp 'skills';[IO.Directory]::CreateDirectory($cfg)|Out-Null
+$priorCodexHome=$env:CODEX_HOME
 try {
+ $env:CODEX_HOME=Join-Path $temp 'codex-home';[IO.Directory]::CreateDirectory($env:CODEX_HOME)|Out-Null
  $config=Join-Path $cfg 'config.toml';$auth=Join-Path $cfg 'auth.json'
  [IO.File]::WriteAllText($config,"model_provider = `"openai`"`n[model_providers.lchuang]`nbase_url = `"https://example.invalid/v1`"`n",[Text.UTF8Encoding]::new($false))
  [IO.File]::WriteAllText($auth,'{"auth_mode":"apikey","OPENAI_API_KEY":"offline-test-key"}',[Text.UTF8Encoding]::new($false))
  $cfgHash=(Get-FileHash -LiteralPath $config).Hash;$authHash=(Get-FileHash -LiteralPath $auth).Hash
  $installer=Join-Path $Stage 'install.ps1';$target=Join-Path $skills 'lchuang-image-api'
+ $expectedVersion=(Get-Content -LiteralPath (Join-Path $Stage 'lchuang-image-api\VERSION') -Raw).Trim()
+ function AssertOfflineSurface([string]$Exe,[string]$SkillDir,[string]$Expected){
+  $reported=& $Exe version;if($LASTEXITCODE -ne 0 -or $reported -cne $Expected){throw 'installed executable version mismatch'}
+  $doctorOutput=& $Exe doctor --skill-dir $SkillDir;if($LASTEXITCODE -ne 0){throw 'installed offline doctor failed'}
+  $doctor=$doctorOutput | Out-String | ConvertFrom-Json
+  if($doctor.status -cne 'PASS' -or $doctor.network_request -ne $false){throw 'doctor was not an offline PASS'}
+  $capOutput=& $Exe capabilities --skill-dir $SkillDir --model gpt-image-2;if($LASTEXITCODE -ne 0){throw 'capabilities command failed'}
+  $cap=$capOutput | Out-String | ConvertFrom-Json
+  if($cap.model -cne 'gpt-image-2' -or $cap.capability.family -cne 'openai' -or $cap.network_request -ne $false){throw 'capabilities output mismatch'}
+ }
  & $installer -ConfigPath $cfg -SkillsDir $skills -ImageProvider lchuang -ApproveGateway -NonInteractive
  $exe=Join-Path $target 'bin\lchuang-image.exe'
+ AssertOfflineSurface $exe $target $expectedVersion
  & $exe plan --prompt 'offline test' --model gpt-image-future-test;if($LASTEXITCODE -ne 0){throw 'GPT dry plan failed'}
  & $exe plan --prompt 'offline test' --model gemini-nano-banana-3 --ratio '9:16' --resolution '4K';if($LASTEXITCODE -ne 0){throw 'Gemini dry plan failed'}
  $local=Join-Path $target 'config.local.json';[IO.File]::WriteAllText($local,'{"defaults":{"format":"jpeg"}}',[Text.UTF8Encoding]::new($false))
+ $marker=Join-Path $target 'rollback-fixture.txt';[IO.File]::WriteAllText($marker,'old installation marker',[Text.UTF8Encoding]::new($false))
  & $installer -ConfigPath $cfg -SkillsDir $skills -ImageProvider lchuang -ApproveGateway -NonInteractive
+ AssertOfflineSurface $exe $target $expectedVersion
  if(-not (Test-Path -LiteralPath $local)){throw 'upgrade lost local config'}
  if((Get-FileHash -LiteralPath $config).Hash -ne $cfgHash -or (Get-FileHash -LiteralPath $auth).Hash -ne $authHash){throw 'installer changed Codex credentials/config'}
  $failed=$false;try{& $installer -ConfigPath (Join-Path $temp 'missing.toml') -SkillsDir $skills -ApproveGateway -NonInteractive}catch{$failed=$true}
@@ -31,6 +46,14 @@ try {
  & $installer -SkillsDir $skills -ApproveGateway -NonInteractive
  $binding=Get-Content -LiteralPath (Join-Path $target 'config-paths.json') -Raw -Encoding UTF8 | ConvertFrom-Json
  if($binding.ConfigTomlPath -ine $config -or $binding.AuthJsonPath -ine $auth -or $binding.ImageProvider -cne 'lchuang'){throw 'upgrade did not retain binding'}
+ $backupRoot=Join-Path (Split-Path -Parent $skills) 'lchuang-skill-backups'
+ $backup=Get-ChildItem -LiteralPath $backupRoot -Directory | Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'rollback-fixture.txt')} | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+ if(-not $backup -or -not (Test-Path -LiteralPath (Join-Path $backup.FullName 'rollback-fixture.txt'))){throw 'upgrade backup did not preserve prior installation'}
+ function global:Read-Host([string]$Prompt){return 'YES'}
+ try{& (Join-Path $Stage 'rollback.ps1') -SkillsDir $skills -BackupPath $backup.FullName}finally{Remove-Item Function:\Read-Host -ErrorAction SilentlyContinue}
+ if(-not (Test-Path -LiteralPath $marker)){throw 'rollback did not restore prior installation'}
+ AssertOfflineSurface $exe $target $expectedVersion
+ Write-Host 'SMOKE: staged upgrade and explicit rollback passed.'
  $independentDir=Join-Path $temp ('independent '+[char]0x914D+[char]0x7F6E);[IO.Directory]::CreateDirectory($independentDir)|Out-Null
  $independent=Join-Path $independentDir 'user config.json';$independentSkills=Join-Path $temp 'independent-skills'
  [IO.File]::WriteAllText($independent,'{"gateway":{"base_url":"https://independent.invalid/v1","api_key":"offline-independent-test"}}',[Text.UTF8Encoding]::new($false))
@@ -54,6 +77,10 @@ try {
   $doctor=$doctorOutput | Out-String | ConvertFrom-Json
   if($doctor.status -cne 'PASS' -or $doctor.network_request -ne $false -or @($doctor.gateways).Count -ne 2){throw 'independent doctor returned wrong status'}
   foreach($gateway in $doctor.gateways){if($gateway.base_url -cne 'https://independent.invalid/v1' -or $gateway.source -cne 'Skill config.local.json' -or $gateway.key_source -cne 'Skill config.local.json' -or -not $gateway.approved){throw 'independent gateway not used'}}
+  $capOutput=& $independentExe capabilities --skill-dir $independentTarget --model gemini-nano-banana-3
+  if($LASTEXITCODE -ne 0){throw 'independent capabilities command failed'}
+  $cap=$capOutput | Out-String | ConvertFrom-Json
+  if($cap.model -cne 'gemini-nano-banana-3' -or $cap.capability.family -cne 'gemini' -or $cap.network_request -ne $false){throw 'independent Gemini capabilities output mismatch'}
  }
  AssertIndependentInstall
  Write-Host 'SMOKE: independent upgrade retains local JSON and missing Codex binding.'
@@ -71,4 +98,4 @@ try {
  if((Get-FileHash -LiteralPath $independent -Algorithm SHA256).Hash -ne $independentHash){throw 'independent source changed'}
  if((Get-FileHash -LiteralPath $config).Hash -ne $cfgHash -or (Get-FileHash -LiteralPath $auth).Hash -ne $authHash){throw 'installer changed Codex credentials/config'}
  Write-Host 'WINDOWS INSTALL SMOKE: PASS'
-}finally{Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}
+}finally{[Environment]::SetEnvironmentVariable('CODEX_HOME',$priorCodexHome,'Process');Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}

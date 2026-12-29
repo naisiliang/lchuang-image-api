@@ -1,13 +1,28 @@
-# v3.0.0 final release gate
+# v3.0.0 Final Release Gate
 
-Status: NOT READY. Do not relabel an rc as stable solely because CI is green.
+Status: NOT READY. Keep `skill/lchuang-image-api/VERSION` at its current release-candidate value. Do not create or move a stable tag because CI is green.
 
-Required evidence for a final tagged release:
-- Complete latest-source Windows, Linux and macOS native checks, exact release archive installation/upgrade and rollback evidence; distinguish cross-builds from native runtime tests.
-- Locked dependency verification, govulncheck, archive public-file allowlist, archive SHA-256 and source provenance; identify unsigned platforms explicitly. Authenticode requires a legitimate maintainer signing service/certificate, not a fake signature.
-- Batch interruption, recovery without resending, locks, 100 mock requests, technical audit, image limits and format/orientation tests.
-- Real candidate gateway evidence for default GPT Image, explicitly selected GPT and Gemini models, reference edits, complete batch, no automatic retry and manual billing reconciliation for any unknown request. Prior rc.1/rc.2 results are historical evidence only. Never use a user's paid gateway without express authorization.
-- Real visual review separate from technical QA. Clearly state unsupported WebP encoding, complete ICC transforms, provider-side recovery, unverified protocols, and platform limitations. Preserve native bytes; no claimed native pixels from local upscale.
-- Maintainer approves scope and documented residual risks; no open blocker or unsupported feature marketed as tested. Publish exact version tag and matching preverified archives. Keep prior releases immutable.
+The phase-by-phase work record is `STABLE_READINESS_REPORT.md`. The zero-call live matrix and authorization prerequisites are in `REAL_GATEWAY_ACCEPTANCE_PLAN.md`.
 
-Current workflow intentionally only publishes RC versions as prereleases. A final release workflow/version change must follow this gate and the maintainer's review of actual evidence.
+## Required Gates
+
+1. **Source and package integrity:** exact clean source commit; locked module verification and vulnerability scan; Windows amd64/arm64, Linux amd64, and macOS amd64 archives; `BUILD-INFO.json`; per-archive SHA-256 and aggregate `SHA256SUMS`; allowlist checks with symlink rejection; no config, auth, tests, reference images, task data, responses, or private files in an archive.
+2. **Install and rollback:** run exact candidate archives on native Windows, Linux, and macOS environments. Test install, upgrade, explicit rollback, `bind`, `doctor`, `version`, and offline `capabilities`. Compare config/auth hashes before and after each fixture. Distinguish native runtime results from cross-compilation; Windows ARM64 and Apple Silicon need native tests before claiming those targets.
+3. **Image and color integrity:** static PNG/JPEG/WebP decode and output tests, animation rejection, exact/native dimensions, alpha, EXIF orientation, profile-preserving no-op, and refusal of unverified ICC/CMYK transforms. No profile removal may be described as color conversion. Keep local post-processing separate from model-native pixels.
+4. **Visual quality:** `quality-report.json` is schema-checked and defaults to `needs_review`. A real human review must view the images and score every applicable criterion. For production product series, each image must meet the documented identity threshold and no severe structural divergence may remain. Technical audit alone cannot pass this gate.
+5. **Task reliability:** local mock tests cover 100 serial requests, timeouts and HTTP failures, interrupted/oversized responses, process interruption, storage failure, unknown outcome, verified local recovery, resume without duplicate POST, cross-process/job-root locks, bounded storage, and batch partial failure. Any unknown state must block duplicate submission.
+6. **Gateway acceptance:** obtain fresh explicit authorization for exact domain, model IDs, protocols, request count, and numeric spend cap. Complete generation, edit/reference, and three-item batch scenarios for GPT Image and Gemini with saved evidence. Reconcile any unknown billing with the gateway. Historical rc.1/rc.2 evidence is not current rc.3 gateway evidence.
+7. **Release and maintenance:** maintainer reviews the exact commit, source diff, documented limits, unsigned-platform status, release assets, checksums, provenance, and residual issues. No open P0/P1, unsupported behavior marketed as verified, or unresolved billing incident. Publish stable only from a reviewed exact commit with immutable matching assets.
+
+## Known Stable Blockers
+
+- Historical rc.2 batch item T08 returned an incomplete response and its billing outcome remains unknown in the prior acceptance record. Do not retry it. Reconcile with the gateway operator before stable approval; current safeguards cannot reconstruct bytes already lost by the old executor.
+- The rc.3 final live gateway matrix has not been authorized or run. No current real-gateway pass can be inferred from mock results or older releases.
+- No current, reliable gateway price schedule is present. The final plan computes a ceiling only after exact model/route prices are supplied.
+- Windows executables and Apple packages are not Authenticode/Developer ID signed. GitHub provenance and checksums do not replace platform code signing.
+- ICC-to-sRGB and CMYK-to-RGB conversion are not implemented. Such transformed inputs are rejected; verified external conversion is required.
+- Windows ARM64 and Apple Silicon runtime support must be evidenced natively if advertised as production-ready targets.
+
+## Release Decision
+
+Create `v3.0.0` only after every required gate has evidence attached to the exact source commit, every blocker is resolved or explicitly removed from the stable support scope by the maintainer, and no user configuration or task-history data is used as an unapproved fixture. Until then, keep the release-candidate label and prerelease-only workflow behavior.

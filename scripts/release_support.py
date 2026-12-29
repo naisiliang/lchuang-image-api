@@ -11,7 +11,7 @@ SKILL_FILES = (
     'references/usage.md', 'registry/models.json', 'workflows/guide.md',
     'workflows/product-series.md',
 )
-DOC_FILES = ('README.md', 'LICENSE', 'GO-LICENSE.txt', 'X-IMAGE-LICENSE.txt',
+DOC_FILES = ('README.md', 'INSTALL.md', 'RELEASE_NOTES.md', 'LICENSE', 'GO-LICENSE.txt', 'X-IMAGE-LICENSE.txt', 'NATIVEWEBP-LICENSE.txt',
              'CHANGELOG.md', 'SECURITY.md', 'TEST_REPORT.md')
 
 
@@ -36,7 +36,7 @@ def stage_public(root, stage, target_os):
         copy_public(root, src, stage / 'lchuang-image-api' / rel)
     for rel in DOC_FILES:
         copy_public(root, rel, stage / rel)
-    scripts = ('install.cmd', 'install.ps1', 'rollback.ps1') if target_os == 'windows' else ('install.sh',)
+    scripts = ('install.cmd', 'install.ps1', 'rollback.ps1') if target_os == 'windows' else ('install.sh', 'rollback.sh')
     for name in scripts:
         copy_public(root, 'scripts/' + name, stage / name)
 

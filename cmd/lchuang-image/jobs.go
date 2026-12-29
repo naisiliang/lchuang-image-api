@@ -32,6 +32,8 @@ type Task struct {
 }
 
 const jobSchemaVersion = 1
+const maxStoredJobsPerRoot = 100
+const maxJobOutputBytes int64 = 2 << 30
 
 type Manifest struct {
 	SchemaVersion int    `json:"schema_version,omitempty"`
@@ -52,14 +54,15 @@ type State struct {
 	Response   *ResponseEvidence `json:"response_evidence,omitempty"`
 }
 type JobReport struct {
-	Job          string         `json:"job"`
-	Total        int            `json:"total"`
-	Completed    int            `json:"completed"`
-	NeedsReview  int            `json:"needs_review"`
-	StatusCounts map[string]int `json:"status_counts"`
-	Unknown      int            `json:"unknown"`
-	Tasks        []TaskReport   `json:"tasks"`
-	ContactSheet string         `json:"contact_sheet,omitempty"`
+	Job               string         `json:"job"`
+	Total             int            `json:"total"`
+	Completed         int            `json:"completed"`
+	NeedsReview       int            `json:"needs_review"`
+	NeedsVisualReview int            `json:"needs_visual_review"`
+	StatusCounts      map[string]int `json:"status_counts"`
+	Unknown           int            `json:"unknown"`
+	Tasks             []TaskReport   `json:"tasks"`
+	ContactSheet      string         `json:"contact_sheet,omitempty"`
 }
 type TaskReport struct {
 	ID       string `json:"id"`
@@ -111,6 +114,88 @@ func checkDisk(dir string, need uint64) error {
 		return fmt.Errorf("not enough free space: need at least %d MiB before request", need>>20)
 	}
 	return nil
+}
+
+func countStoredJobs(root string) (int, error) {
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, errors.New("cannot inspect output job directory")
+	}
+	count := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		info, statErr := os.Lstat(filepath.Join(root, entry.Name(), "manifest.json"))
+		if statErr == nil && info.Mode().IsRegular() {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func lockOutputRoot(root string) (func(), error) {
+	lock := filepath.Join(root, ".lchuang-create-lock")
+	if err := os.Mkdir(lock, 0700); err != nil {
+		return nil, errors.New("output root is locked; confirm no job creation is running before using unlock --output-root")
+	}
+	if err := writeJSON(filepath.Join(lock, "owner.json"), map[string]any{"pid": os.Getpid(), "created": timeNow()}); err != nil {
+		_ = os.RemoveAll(lock)
+		return nil, errors.New("cannot journal output root lock")
+	}
+	return func() { _ = os.RemoveAll(lock) }, nil
+}
+
+func unlockOutputRoot(root string) error {
+	lock := filepath.Join(root, ".lchuang-create-lock")
+	info, err := os.Lstat(lock)
+	if err != nil || !info.IsDir() {
+		return errors.New("output root creation lock not found")
+	}
+	return os.RemoveAll(lock)
+}
+
+func checkJobBudget(dir string, additional int64) error {
+	if additional < 0 || additional > maxJobOutputBytes {
+		return errors.New("job output budget exceeded")
+	}
+	var total int64
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() {
+			if info.Size() > maxJobOutputBytes-total {
+				return errors.New("job output budget exceeded")
+			}
+			total += info.Size()
+		}
+		return nil
+	})
+	if err != nil || total > maxJobOutputBytes-additional {
+		return errors.New("job output budget reached; archive reviewed jobs manually before writing more data")
+	}
+	return nil
+}
+
+func checkJobFileBudget(dir, path string, additional int64) error {
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode().IsRegular() {
+		additional = 0
+	} else if err != nil && !os.IsNotExist(err) {
+		return errors.New("cannot inspect job output path")
+	}
+	return checkJobBudget(dir, additional)
 }
 func writeProbe(dir string) error {
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -209,6 +294,9 @@ func snapshot(dir, p string) (string, error) {
 	rel := filepath.Join("inputs", digest(b)+"."+ext)
 	dst := filepath.Join(dir, rel)
 	if _, e = os.Stat(dst); os.IsNotExist(e) {
+		if e = checkJobFileBudget(dir, dst, int64(len(b))); e != nil {
+			return "", e
+		}
 		if e = writeAtomic(dst, b); e != nil {
 			return "", e
 		}
@@ -287,6 +375,18 @@ func createJob(root, output string, b Binding, c LocalConfig, r Registry, specs 
 	}
 	if e = checkDisk(output, uint64((256+16*len(specs))<<20)); e != nil {
 		return "", m, e
+	}
+	unlockRoot, e := lockOutputRoot(output)
+	if e != nil {
+		return "", m, e
+	}
+	defer unlockRoot()
+	stored, e := countStoredJobs(output)
+	if e != nil {
+		return "", m, e
+	}
+	if stored >= maxStoredJobsPerRoot {
+		return "", m, fmt.Errorf("output root reached the %d-job retention limit; archive reviewed jobs manually", maxStoredJobsPerRoot)
 	}
 	id := time.Now().Format("20060102-150405") + "-" + randomID()
 	dir := filepath.Join(output, id)
@@ -647,7 +747,13 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 		if ext == "jpeg" {
 			ext = "jpg"
 		}
-		if e = saveNoOverwriteOrSame(nativeBase+"."+ext, data); e != nil {
+		nativePath := nativeBase + "." + ext
+		if e = checkJobFileBudget(dir, nativePath, int64(len(data))); e != nil {
+			s.Status = "needs_review"
+			s.Error = e.Error()
+			break
+		}
+		if e = saveNoOverwriteOrSame(nativePath, data); e != nil {
 			s.Status = "needs_review"
 			s.Error = "native image storage failed"
 			break
@@ -661,7 +767,13 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 			continue
 		}
 		name := imageName(i+1, a.Format)
-		if e = saveNoOverwriteOrSame(filepath.Join(dir, t.ID, name), out); e != nil {
+		finalPath := filepath.Join(dir, t.ID, name)
+		if e = checkJobFileBudget(dir, finalPath, int64(len(out))); e != nil {
+			s.Status = "needs_review"
+			s.Error = e.Error()
+			break
+		}
+		if e = saveNoOverwriteOrSame(finalPath, out); e != nil {
 			s.Status = "needs_review"
 			s.Error = "final image storage failed"
 			break
@@ -909,6 +1021,10 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 			stop = errors.New("request plan changed; create a new job rather than modifying a pending approved plan")
 			break
 		}
+		if e = checkJobBudget(dir, int64(maxResponse+(1<<20))); e != nil {
+			stop = e
+			break
+		}
 		fmt.Fprintln(os.Stderr, "REQUEST", t.ID, p.Model, p.Protocol)
 		if e = receive(dir, t.ID, p, currentConfig.Defaults.Timeout); e != nil {
 			stop = e
@@ -966,7 +1082,12 @@ func reportJob(dir string, m Manifest) (JobReport, error) {
 	if cs, e := contactSheet(dir, rep); e == nil {
 		rep.ContactSheet = cs
 	}
+	quality := makeQualityReport(dir, m, rep)
+	rep.NeedsVisualReview = quality.NeedsReview
 	if e := writeJSON(filepath.Join(dir, "report.json"), rep); e != nil {
+		return rep, e
+	}
+	if e := writeJSON(filepath.Join(dir, "quality-report.json"), quality); e != nil {
 		return rep, e
 	}
 	return rep, nil

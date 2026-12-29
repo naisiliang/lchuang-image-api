@@ -156,7 +156,13 @@ jobs:
             test -f "dist/$name.sha256"
           done
           test "$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')" = 8
-          (cd dist; sha256sum -c ./*.sha256)
+          (
+            cd dist
+            sha256sum -c ./*.sha256
+            sha256sum lchuang-image-api-*.zip lchuang-image-api-*.tar.gz > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          test "$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')" = 9
           echo 'publish=true' >> "$GITHUB_OUTPUT"
       - name: Attest release archives and checksums
         if: steps.candidate.outputs.publish == 'true'
@@ -185,14 +191,14 @@ jobs:
           done
           (cd dist; sha256sum -c ./*.sha256)
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --generate-notes
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-file RELEASE_NOTES.md
           else
             # An existing tag must already identify the commit just built.
             if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
               git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
               test "$(git rev-list -n 1 "$TAG")" = "$GITHUB_SHA"
-              gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --generate-notes
+              gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-file RELEASE_NOTES.md
             else
-              gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --generate-notes
+              gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --notes-file RELEASE_NOTES.md
             fi
           fi

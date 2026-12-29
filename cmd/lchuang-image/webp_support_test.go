@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"testing"
@@ -23,8 +24,21 @@ func TestStaticWebPInputAndPNGDelivery(t *testing.T) {
 	if _, e = inspectImage(out); e != nil {
 		t.Fatal(e)
 	}
-	if _, _, e = processVerifiedImage(in, im, Spec{Format: "webp", Resize: "native"}, RequestPlan{}); e == nil {
-		t.Fatal("unimplemented encoder accepted")
+	pass, passedArtifact, e := processVerifiedImage(in, im, Spec{Format: "webp", Resize: "native"}, RequestPlan{})
+	if e != nil || passedArtifact.Transformed || !bytes.Equal(pass, raw) {
+		t.Fatalf("native WebP pass-through changed source bytes: %+v %v", passedArtifact, e)
+	}
+	pngInput, pngRaster, e := decodeVerified(out)
+	if e != nil {
+		t.Fatal(e)
+	}
+	encoded, webpArtifact, e := processVerifiedImage(pngInput, pngRaster, Spec{Format: "webp", Resize: "native"}, RequestPlan{})
+	if e != nil || webpArtifact.Format != "webp" || webpArtifact.Width != 2 || webpArtifact.Height != 3 || !webpArtifact.HasTransparency || !webpArtifact.Transformed {
+		t.Fatalf("WebP encoding: %+v %v", webpArtifact, e)
+	}
+	webpInput, webpRaster, e := decodeVerified(encoded)
+	if e != nil || webpInput.Format != "webp" || webpInput.Width != 2 || webpInput.Height != 3 || !transparent(webpRaster) {
+		t.Fatalf("WebP output did not fully decode with alpha: %+v %v", webpInput, e)
 	}
 	for _, bad := range [][]byte{raw[:len(raw)-1], append(append([]byte{}, raw...), 0)} {
 		if _, _, e = decodeVerified(bad); e == nil {

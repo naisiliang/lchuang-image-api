@@ -23,7 +23,7 @@ with path.open('wb') as f, gzip.GzipFile(filename='',fileobj=f,mode='wb',mtime=0
         rel=file.relative_to(stage).as_posix()
         info=tar.gettarinfo(str(file),arcname=rel)
         info.uid=info.gid=0;info.uname=info.gname='';info.mtime=0
-        info.mode=0o755 if rel in ('install.sh','lchuang-image-api/bin/lchuang-image') else 0o644
+        info.mode=0o755 if rel in ('install.sh','rollback.sh','lchuang-image-api/bin/lchuang-image') else 0o644
         with file.open('rb') as src: tar.addfile(info,src)
 with tarfile.open(path,'r:gz') as tar:
     members = tar.getmembers()
