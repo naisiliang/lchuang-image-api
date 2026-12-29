@@ -268,7 +268,7 @@ func auditJob(dir string) (TechnicalAudit, error) {
 				}
 				// Independently check the saved native image rather than trusting metadata.
 				nativeOK := false
-				for _, ext := range []string{"png", "jpg"} {
+				for _, ext := range []string{"png", "jpg", "webp"} {
 					data, e := auditFile(root, fmt.Sprintf("%s/native-%02d.%s", t.ID, idx+1, ext), maxOutputImage)
 					if e != nil || a.NativeSHA256 == "" || digest(data) != a.NativeSHA256 {
 						continue

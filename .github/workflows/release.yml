@@ -1,4 +1,4 @@
-name: Windows release
+name: Candidate release
 on:
   push:
     branches: [main]
@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  GOFLAGS: '-mod=readonly'
 concurrency:
   group: windows-release-${{ github.repository }}
   cancel-in-progress: false
@@ -17,14 +19,25 @@ jobs:
         os: [ubuntu-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: 'stable'
           check-latest: true
           cache: false
       - run: go test -count=1 ./...
       - run: go vet ./...
+      - name: Verify locked modules and packaging safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+          python3 scripts/test-release-support.py -v
+      - name: Scan Go vulnerabilities
+        if: runner.os == 'Linux'
+        shell: bash
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       # Native macOS tests run on standard Intel runners to avoid ARM runner capacity delays.
       # ARM64 compilation is not a substitute for native ARM64 runtime verification.
       - name: Compile macOS ARM64 executable and tests
@@ -63,17 +76,31 @@ jobs:
           mkdir -p "$dest"
           tar -xzf "dist/$archive" -C "$dest"
           sh scripts/test-install-posix.sh "$dest"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: posix-packages-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
   verify:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: 'stable'
           check-latest: true
           cache: false
       - run: go test -count=1 ./...
       - run: go vet ./...
+      - name: Verify locked modules and packaging safety
+        shell: powershell
+        run: |
+          go mod verify
+          if ($LASTEXITCODE -ne 0) { throw 'Module verification failed' }
+          git diff --exit-code -- go.mod go.sum
+          if ($LASTEXITCODE -ne 0) { throw 'Module lock changed' }
+          python scripts/test-release-support.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Package safety tests failed' }
       - run: python scripts/package.py --arch amd64
       - shell: powershell
         run: |
@@ -89,7 +116,7 @@ jobs:
         run: |
           & '.\scripts\test-install.ps1' -Stage '.\build\smoke-expanded-amd64'
       - run: python scripts/package.py --arch arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: windows-packages
           path: dist/*
@@ -100,13 +127,44 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: windows-packages
+          pattern: '*-packages*'
+          merge-multiple: true
           path: dist
-      - env:
+      - name: Validate candidate archives before attestation
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="v$(tr -d '\r\n' < skill/lchuang-image-api/VERSION)"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "$GITHUB_REF_NAME" = "$TAG"; fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for platform in windows-amd64.zip windows-arm64.zip linux-amd64.tar.gz darwin-amd64.tar.gz; do
+            name="lchuang-image-api-$TAG-$platform"
+            test -f "dist/$name"
+            test -f "dist/$name.sha256"
+          done
+          test "$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')" = 8
+          (cd dist; sha256sum -c ./*.sha256)
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - name: Attest release archives and checksums
+        if: steps.candidate.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: 'dist/*'
+      - if: steps.candidate.outputs.publish == 'true'
+        env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |

@@ -2,6 +2,9 @@
 
 ## 3.0.0-rc.3 — response reliability candidate
 
+- Decode static WebP input and original responses using a pinned Go image module; keep PNG/JPEG delivery encoders. Normalize EXIF orientation offline without overwriting originals; preserve embedded profiles on unchanged bytes and refuse unverified ICC/CMYK transformations.
+- Allowlist public release files, reject package symlinks, record build inventory, verify module checksums and run vulnerability scanning; prepare verified native x64 POSIX archives and GitHub provenance for candidate releases. Final stable promotion remains manual after acceptance.
+
 - Add offline batch-plan, local model capabilities and independent job audit; detect technical delivery faults and exact duplicates without claiming semantic visual verification or resending requests.
 - Add opt-in macro product, editorial layout and architecture prompt guidance; preserve existing prompt templates and literal-prompt behavior.
 - Add POSIX native archive packaging and staged offline installer; preserve existing binding/local config/user registry on upgrade, back up prior installation, and test native Linux/macOS installation in CI. Public POSIX release assets remain pending.

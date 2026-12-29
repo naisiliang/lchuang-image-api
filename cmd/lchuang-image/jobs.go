@@ -620,7 +620,7 @@ func recoverTask(dir string, t Task, s State, c LocalConfig) (State, error) {
 		// For inline images the original response is authoritative, not mutable native files.
 		// Reuse a cached URL image only if a previous recovery recorded its hash.
 		if src.Encoded == "" && i < len(previous) && previous[i].NativeSHA256 != "" {
-			for _, ext := range []string{"png", "jpg"} {
+			for _, ext := range []string{"png", "jpg", "webp"} {
 				if d, err := readLimited(nativeBase+"."+ext, maxOutputImage); err == nil && digest(d) == previous[i].NativeSHA256 {
 					data = d
 					break

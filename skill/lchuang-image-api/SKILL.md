@@ -26,3 +26,7 @@ Resolve `$exe` to the actual installed skill `bin\lchuang-image.exe`; these exam
 ```
 
 Exact dimensions are locally verified; default padding preserves composition and does not upscale. If the requested exact output requires upscaling, preserve the native result and report review; obtain permission for local upscale and use `recover --job DIR --allow-upscale` rather than calling the API again. New model names compatible with existing protocols are accepted; unverified advanced features may require a local registry entry. Do not claim support for an entirely new API protocol until implemented and verified.
+
+## Local raster preparation (offline)
+
+Static WebP references and upstream still WebP responses can be verified and decoded, but delivery encoders are PNG/JPEG only. Do not substitute requested WebP output without the user's agreement. For a reference with a non-normal EXIF orientation, run `prepare-image --input ORIGINAL --output NEW.png` on a new destination, preserve the original and align any edit mask to the prepared image before a request. This command does not read credentials or send network requests. If ICC/CMYK/color metadata prevents a local conversion, retain the source and explain that verified color-space conversion is needed; do not discard profiles or claim color accuracy. Inspect the prepared image, and report its actual dimensions. Do not claim semantic visual QA from a technical audit.

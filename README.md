@@ -56,15 +56,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-from-githu
 
 一次 `run --n N` 或 `batch --plan FILE`（参考 [`examples/batch.json`](examples/batch.json)，图片文件需自己提供）最多创建100个串行单图任务。共享产品参考图复制到任务快照并校验哈希，发请求前检查路径、容量和参数，持久化状态。网络中断不自动重试已发送的请求；`recover` 处理已收到的响应，`resume` 仅执行尚未发送且请求指纹一致的任务。rc.1 已接收响应可直接恢复；旧版未发送任务需审阅 manifest 后手动 `migrate --job DIR`（无网络），再 resume。`retry` 必须人工确认并另建任务，先核对扣费。保留原始图片、最终图片、真实尺寸/透明度/哈希/重复提示、`manifest.json`、`report.json` 和缩略对照图（最多36张）。视觉一致性、文案、产品结构仍需实际查看或人工复核，不冒充 OCR/视觉自动认证。
 
-PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素，默认 pad 不裁切、不放大。若需要放大，先保存原图并提示，用户授权才使用 `recover --job DIR --allow-upscale`，从已保存响应恢复，无需重新生图。原生分辨率档位与本地处理像素分开报告；显式 GPT 档位核对实际请求像素，Gemini 档位按保守像素下限与原生比例核对（并非光学质量认证）。原生不达标标记 needs_review，即使局部处理达到了最终尺寸。当前 WebP/GIF/SVG、异步任务查询、模型新协议、自动产品合成/OCR、并发批量尚不属于稳定功能。
+PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素，默认 pad 不裁切、不放大。若需要放大，先保存原图并提示，用户授权才使用 `recover --job DIR --allow-upscale`，从已保存响应恢复，无需重新生图。原生分辨率档位与本地处理像素分开报告；显式 GPT 档位核对实际请求像素，Gemini 档位按保守像素下限与原生比例核对（并非光学质量认证）。原生不达标标记 needs_review，即使局部处理达到了最终尺寸。静态 WebP 可作为输入或网关原始响应，解码后交付 PNG/JPEG；不提供 WebP 编码，不支持动画 WebP/APNG/GIF/SVG。异步任务查询、模型新协议、自动产品合成/OCR、并发批量尚不属于稳定功能。
 
 ## 开发与发布
 
-开发环境 Go 1.23+；核心无第三方 Go 模块。`go test ./...`、`go vet ./...`、`python scripts/package.py --arch amd64`，ARM64 改 `--arch arm64`。Python 仅用于开发打包，用户不需要。Linux/macOS 开发分支已新增预编译 tar.gz 打包与 POSIX 安装脚本；公开发行及实机验证以对应 CI 为准。Windows CI 和发布工作流已准备，实际运行结果以 GitHub Actions 为准。GitHub Release workflow 在 main 首次提交新候选版本或推送版本标签后构建 Windows ZIP 与 SHA-256，并标记 prerelease；现有同名 Release 不覆盖。发布前应运行真实 GPT/Gemini 单图、编辑、至少30张连续任务、Windows 10/11 安装升级验收。
+开发环境 Go 1.26+；静态 WebP 解码使用固定 `golang.org/x/image v0.49.0` 和 `go.sum`，构建需校验模块。终端用户仍无须安装 Go/Python。`go test ./...`、`go vet ./...`、`python scripts/package.py --arch amd64`，ARM64 改 `--arch arm64`。Python 仅用于开发打包，用户不需要。Linux/macOS 开发分支已新增预编译 tar.gz 打包与 POSIX 安装脚本；公开发行及实机验证以对应 CI 为准。Windows CI 和发布工作流已准备，实际运行结果以 GitHub Actions 为准。GitHub Release workflow 在 main 首次提交新候选版本或推送版本标签后构建 Windows ZIP 与 SHA-256，并标记 prerelease；现有同名 Release 不覆盖。发布前应运行真实 GPT/Gemini 单图、编辑、至少30张连续任务、Windows 10/11 安装升级验收。
 
 维护者：本仓库日常开发使用分支和 Pull Request，合并 main 前查看 CI。发布新候选版时只更新 `skill/lchuang-image-api/VERSION`（Go 编译嵌入，安装时校验执行器版本），在 main 触发发布工作流；不要覆盖已有 Release。另有 `scripts/publish-github.ps1` 供将源码发布到自己的新仓库（详见 PUBLISH_GITHUB.md）。公开前检查 MIT 许可及源码，不包含本机配置、密钥、图片或日志。不会自动下载安装未知代码。回滚/卸载使用发布包 `rollback.ps1`（先关闭 Codex）。
 
-License: MIT. Go runtime notice in GO-LICENSE.txt. Security limitations: [SECURITY.md](SECURITY.md). Test scope: [TEST_REPORT.md](TEST_REPORT.md).
+License: MIT. Go runtime notice in GO-LICENSE.txt; WebP decoder license in X-IMAGE-LICENSE.txt. Security limitations: [SECURITY.md](SECURITY.md). Test scope: [TEST_REPORT.md](TEST_REPORT.md).
 
 ### rc.3 响应异常与专业工作流
 
@@ -85,3 +85,13 @@ sh ./install.sh --skills-dir "$HOME/.agents/skills" --config "$HOME/.codex"
 ```
 
 升级已有安装时指定相同 Skills 父目录并省略 `--config`、`--auth`、`--image-provider`，以保留原绑定。可选 `--local-config /path/config.local.json` 导入独立网关。仅脚本化且已核对实际网关时才使用 `--approve-gateway`。安装器在同一文件系统暂存，离线 bind/doctor 后切换，保留旧版至 Skills 目录之外的 `.lchuang-backup.*`。先关闭 Codex 及运行中的图片任务；发生失败不要删除备份或强行清锁。没有原生 ARM 运行验收的包仅视为交叉编译产物。当前 GitHub Release 仍以 Windows 为公开发行目标，不能把开发打包产物当成已经发布的正式版本。
+
+### 图片方向、格式与色彩安全
+
+`prepare-image --input ORIGINAL --output NEW.png`（离线）校验静态 PNG/JPEG/WebP，按 EXIF 的八种方向归正，保存到新文件，不覆盖源文件或已有目标。也可以选择 `.jpg`，JPEG 会合成白底并失去透明度。参考图若带非正常 EXIF 方向，先归正副本并重新对齐遮罩，不会悄悄修改请求快照。原生尺寸记录编码原图的宽高；方向归正是本地变换，不冒充原生输出。
+
+ICC 或未明确 sRGB 的 PNG 色彩元数据、CMYK 等需要经过真实色彩管理的图片，原样交付保留原字节；需要重新编码、缩放或方向变换时停止并保留原图，不做未经验证的色彩转换。本地工具尚不具备完整 ICC→sRGB 色彩空间转换或 WebP 编码能力，不保证 CMYK、印刷色、HDR 或相机色彩的准确性。需要这些能力时先用经验证的色彩管理软件生成新副本。不要假定同格式原样交付会去除 GPS/EXIF 隐私信息。
+
+### 候选版发行安全
+
+新版打包仅复制明确列出的公开文件，生成 `BUILD-INFO.json`（构建提交、Go 工具链、模块版本、文件哈希），拒绝符号链接及非预期归档成员。Go 模块校验、固定版本漏洞扫描、完整平台测试及归档校验是发布门槛。发布工作流计划提供 Windows x64/ARM64、经原生安装测试的 Linux x64 与 macOS Intel 归档及 SHA-256，并使用 GitHub artifact attestation 验证来源。具体可下载资产及证明以实际 Release 为准；Apple Silicon/Linux ARM64 未完成原生运行验收，不宣称已发行。使用 `gh attestation verify ARCHIVE --repo naisiliang/lchuang-image-api` 检查实际存在的构建证明；这不是 Authenticode 签名。正式版本仍需独立最终验收，候选版本工作流不自动标记稳定版。

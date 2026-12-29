@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  GOFLAGS: '-mod=readonly'
 jobs:
   test:
     strategy:
@@ -13,14 +15,25 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: 'stable'
           check-latest: true
           cache: false
       - run: go test -count=1 ./...
       - run: go vet ./...
+      - name: Verify locked modules and packaging safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+          python3 scripts/test-release-support.py -v
+      - name: Scan Go vulnerabilities
+        if: runner.os == 'Linux'
+        shell: bash
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       # Native macOS tests run on standard Intel runners to avoid ARM runner capacity delays.
       # ARM64 compilation is not a substitute for native ARM64 runtime verification.
       - name: Compile macOS ARM64 executable and tests

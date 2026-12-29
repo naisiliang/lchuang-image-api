@@ -403,6 +403,9 @@ func readInputs(s Spec, cap Capability) ([]InputImage, *InputImage, error) {
 		if e != nil {
 			return nil, nil, fmt.Errorf("reference image rejected: %w", e)
 		}
+		if e = checkReferenceOrientation(b); e != nil {
+			return nil, nil, e
+		}
 		total += len(b)
 		if total > maxInputTotal {
 			return nil, nil, errors.New("combined reference bytes exceed 40 MiB")
@@ -422,6 +425,9 @@ func readInputs(s Spec, cap Capability) ([]InputImage, *InputImage, error) {
 	im, e := inspectImage(b)
 	if e != nil || im.Format != "png" || im.Width != imgs[0].Width || im.Height != imgs[0].Height {
 		return nil, nil, errors.New("mask must be valid PNG matching first image dimensions")
+	}
+	if e = checkReferenceOrientation(b); e != nil {
+		return nil, nil, errors.New("mask orientation must be normalized and aligned with reference")
 	}
 	if total+len(b) > maxInputTotal {
 		return nil, nil, errors.New("combined images and mask exceed limit")
@@ -456,7 +462,7 @@ func makePlan(root string, b Binding, c LocalConfig, r Registry, s Spec, approve
 		return p, errors.New("prompt must be 1..64000 bytes")
 	}
 	if !has([]string{"png", "jpeg"}, s.Format) {
-		return p, errors.New("this standalone core supports verified PNG/JPEG output; WebP not yet supported")
+		return p, errors.New("verified output formats are PNG/JPEG; static WebP input is supported, WebP encoding is unavailable")
 	}
 	if !has([]string{"pad", "crop", "native", "stretch"}, s.Resize) {
 		return p, errors.New("resize must be pad, crop, native or stretch")

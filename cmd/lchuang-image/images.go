@@ -33,9 +33,12 @@ func decodeVerified(b []byte) (InputImage, image.Image, error) {
 	if len(b) == 0 || len(b) > maxOutputImage {
 		return im, nil, errors.New("image exceeds byte limit or is empty")
 	}
+	if _, e := inspectMetadata(b); e != nil {
+		return im, nil, e
+	}
 	cfg, f, e := image.DecodeConfig(bytes.NewReader(b))
-	if e != nil || f != "png" && f != "jpeg" {
-		return im, nil, errors.New("unsupported or corrupt raster (only PNG/JPEG verified)")
+	if e != nil || f != "png" && f != "jpeg" && f != "webp" {
+		return im, nil, errors.New("unsupported or corrupt raster (PNG/JPEG/static WebP only)")
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8192 || cfg.Height > 8192 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
 		return im, nil, errors.New("image pixel limit exceeded")
@@ -158,12 +161,36 @@ func processImage(in InputImage, s Spec, p RequestPlan) ([]byte, Artifact, error
 }
 func processVerifiedImage(in InputImage, im image.Image, s Spec, p RequestPlan) ([]byte, Artifact, error) {
 	a := Artifact{NativeWidth: in.Width, NativeHeight: in.Height}
+	if s.Format != "png" && s.Format != "jpeg" {
+		return nil, a, errors.New("unsupported delivery format")
+	}
 	var e error
 	w, h := p.TargetWidth, p.TargetHeight
+	m, e := inspectMetadata(in.Data)
+	if e != nil {
+		return nil, a, e
+	}
 	srcAlpha := transparent(im)
+	displayW, displayH := in.Width, in.Height
+	if m.Orientation >= 5 {
+		displayW, displayH = displayH, displayW
+	}
+	willTransform := m.Orientation != 1 || s.Format != in.Format || (w > 0 && (w != displayW || h != displayH)) || (s.Format == "jpeg" && srcAlpha)
+	_, cmyk := im.(*image.CMYK)
+	if willTransform && (m.ICC || m.OtherColor || cmyk) {
+		return nil, a, errors.New("color-managed source requires external verified color conversion; original retained, no silent ICC/profile loss")
+	}
+	if m.ICC || m.OtherColor {
+		a.Warnings = append(a.Warnings, "Original color metadata retained; color appearance not certified.")
+	}
+	if m.Orientation != 1 {
+		im = orientedRaster{im, m.Orientation}
+		a.Transformed = true
+		a.Warnings = append(a.Warnings, "EXIF orientation normalized; native dimensions describe encoded original.")
+	}
 	out := im
-	if w > 0 && (w != in.Width || h != in.Height) {
-		sx, sy := float64(w)/float64(in.Width), float64(h)/float64(in.Height)
+	if w > 0 && (w != displayW || h != displayH) {
+		sx, sy := float64(w)/float64(displayW), float64(h)/float64(displayH)
 		f := math.Min(sx, sy)
 		if s.Resize == "crop" {
 			f = math.Max(sx, sy)
@@ -176,8 +203,8 @@ func processVerifiedImage(in InputImage, im image.Image, s Spec, p RequestPlan) 
 		}
 		nw, nh := w, h
 		if s.Resize != "stretch" {
-			nw = max(1, int(math.Round(float64(in.Width)*f)))
-			nh = max(1, int(math.Round(float64(in.Height)*f)))
+			nw = max(1, int(math.Round(float64(displayW)*f)))
+			nh = max(1, int(math.Round(float64(displayH)*f)))
 		}
 		if nw > 16384 || nh > 16384 || int64(nw)*int64(nh) > maxPixels {
 			return nil, a, errors.New("resizing intermediate exceeds pixel limit")
@@ -305,7 +332,7 @@ func downloadImage(raw string) ([]byte, error) {
 	if e != nil {
 		return nil, errors.New("invalid download request")
 	}
-	req.Header.Set("Accept", "image/png,image/jpeg")
+	req.Header.Set("Accept", "image/png,image/jpeg,image/webp")
 	res, e := cl.Do(req)
 	if e != nil {
 		return nil, errors.New("external image download failed")
