@@ -87,3 +87,8 @@ Base: released rc.2 commit `073d97568d7f3f6ff783c5daa9857fbc75d02dab`. Existing 
 真实 Windows 10/11 用户机 Codex 调用、ARM64 真机、真实 GPT/Gemini 生图和编辑、真实中转模型参数验证、4K/8K 长期内存/性能和 30 张实际付费生产、视觉质量与产品一致性、独立安全审计及签名均未验收。小图本地模拟不代表真实图像质量或计费。Go 本地构建使用 1.23.2；GitHub 发布工作流使用稳定工具链。候选版仍保持 prerelease。
 
 完整通用 TOML、会话 CLI 覆盖、WebP/GIF/SVG、自动 OCR、专业图像合成、并发生产、异步任务接口及未知新协议仍不属于稳定功能。Gemini 档位检查为保守长边下限和比例检查，并非所有型号的精确原生规格表或光学质量认证。rc.1 没有历史请求指纹，迁移只能验证现有计划并明确授权，无法追溯证明旧提示词未曾修改。
+
+
+## Retry-enabled candidate Core CI (run 52559999371)
+
+GitHub confirmed attempt 2 completed successfully for source 0c57ec01fd0851494b2da5f0f7194cc9d9527719. Windows, Ubuntu and macOS Intel all passed Go regression tests, vet, locked module/package safety and coverage runs. Ubuntu additionally passed govulncheck, race and the 100 serial mock requests/audit test. Linux and macOS native POSIX package smoke tests and Windows amd64 PowerShell 7 archive smoke passed; macOS ARM64 executable and tests cross-compiled. The earlier cancelled macOS runner never reached setup. New retry tests include two temporary failures then success, exhaustion with final HTTP cause, truncated/empty response recovery, auth rejection, no-retry, per-item batch retry and historical non-replay. These are mock tests, not live gateway results. Candidate publishing, exact new installed build acceptance and live visual review remain separate gates. No paid requests were made.

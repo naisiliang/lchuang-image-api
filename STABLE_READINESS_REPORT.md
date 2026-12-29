@@ -1,3 +1,13 @@
+# Current stable readiness (after retry-policy update)
+
+The retry-enabled candidate commit 0c57ec01fd0851494b2da5f0f7194cc9d9527719 passed three-platform Core CI, run 52559999371 attempt 2. The previous macOS attempt was cancelled before tests. The full candidate publishing workflow and exact installed candidate live acceptance are still separate checks. No real image request was sent for this review.
+
+Current functional requirements: automatic retries on recoverable new run/batch failures (two retries at most), stop on success, explicit final cause, preserve attempt evidence, no model/protocol substitution, no automatic replay of historical unknown tasks. Prices and historical billing reconciliation are no longer release gates. Stable remains blocked by latest real gateway acceptance, visual review, verified final archives/provenance and approval of unsigned/platform support boundaries.
+
+The following earlier work record is historical; its price/billing gate language is superseded by this policy and FINAL_ACCEPTANCE.md.
+
+---
+
 # Stable Readiness Work Record
 
 Status is evaluated against the current isolated source branch. This work sends no live image requests and does not modify the installed Skill or Codex configuration. The final cross-platform CI and candidate package verification ran on `014a58f8133e013dda1bbd3d89e4ce007f4d1b6d`.

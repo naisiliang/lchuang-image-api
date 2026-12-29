@@ -1,20 +1,21 @@
 # lchuang-image-api v3.0.0-rc.3
 
-This is a release candidate. It is not the v3.0.0 stable release, and the remaining release gates are listed in `FINAL_ACCEPTANCE.md`.
+Release candidate for Codex image generation and editing. This is **not** v3.0.0 stable.
 
-## Included
+## What's included
 
-- Standalone Go executors for Windows amd64/arm64 and candidate Linux/macOS amd64 packages, with build inventory and SHA-256 checks.
-- Static lossless WebP output and offline preparation without external image tools. Animated WebP and other animated raster formats remain unsupported.
-- Hash-bound manual visual reviews, standardized `quality-report.json`, and `needs_review` until a reviewer records a complete passing score.
-- Job-level and output-root retention limits that stop new writes without deleting existing history.
-- Explicit POSIX rollback, alongside staged Windows installation and rollback.
-- Existing response journaling, conservative unknown-result handling, local response recovery, and no automatic paid retries.
+- Install-and-use standalone Go executors; inherit Codex gateway and API-key settings by default, with optional independent gateway configuration. Default model: gpt-image-2. Explicit compatible GPT Image and Gemini model IDs are preserved.
+- Professional prompt workflows, reference-image editing, serial product-series generation, batch preflight and technical audit.
+- New run/batch tasks automatically retry recoverable generation errors up to twice (three attempts total per image). Stop on success; report final cause and attempt history if unsuccessful. No automatic model/protocol fallback. Permanent errors stop early. No price quotation or separate retry prompt for ordinary image generation. Use --no-retry for one attempt.
+- Each attempt retains separate response evidence; recover verified complete responses locally. Historical unknown jobs are not automatically replayed. An interrupted request may already have created an upstream image.
+- Static PNG/JPEG/lossless WebP output, EXIF orientation preparation, original-byte preservation, and fail-closed color-profile handling.
+- Hash-bound visual-review reports and bounded job retention. Human inspection is required for commercial visual approval; technical audit alone cannot certify it.
+- Staged installation, upgrade and rollback. Public-file allowlist, locked dependencies, SHA-256 sidecars, BUILD-INFO.json, aggregate SHA256SUMS and GitHub build provenance.
 
-## Limits
+## Packages and scope
 
-- ICC and CMYK color conversion is not implemented. Transformations that would lose or reinterpret embedded profiles are rejected; unchanged bytes can be retained.
-- A local capability profile does not prove that a gateway supports a model or resolution.
-- Human visual review is required for product identity, text, composition, and commercial suitability.
-- Historical rc.2 acceptance included one response with unknown billing outcome. No new request should be made to recreate that output without gateway reconciliation and explicit authorization.
-- No stable tag is created by this candidate workflow. Native platform, real gateway, billing reconciliation, and maintainer approval remain stable-release gates.
+Windows amd64, Windows arm64 (cross-built, experimental), Linux amd64, macOS Intel amd64. Verify actual published assets and checksums; see INSTALL.md. Binaries are unsigned and macOS packages are not notarized. GitHub provenance does not replace platform code signing. Native ARM runtime support is not certified.
+
+Static raster formats only; animated WebP/APNG/GIF and complete ICC/CMYK color conversion are unsupported. A capability profile is not proof of gateway model/resolution availability.
+
+The retry-enabled executor passed three-platform mock/installation CI on commit 0c57ec0 (run 52559999371, attempt 2). Real gateway acceptance of the latest candidate remains pending. No stable tag is authorized by this release. See FINAL_ACCEPTANCE.md for the full gate.
