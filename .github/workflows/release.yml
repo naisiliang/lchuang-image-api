@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +25,19 @@ jobs:
           cache: false
       - run: go test -count=1 ./...
       - run: go vet ./...
+      # Native macOS tests run on standard Intel runners to avoid ARM runner capacity delays.
+      # ARM64 compilation is not a substitute for native ARM64 runtime verification.
+      - name: Compile macOS ARM64 executable and tests
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          go build -o "$RUNNER_TEMP/lchuang-image-darwin-arm64" ./cmd/lchuang-image
+          go test -c -o "$RUNNER_TEMP/lchuang-image-darwin-arm64.test" ./cmd/lchuang-image
       - if: runner.os == 'Linux'
         run: go test -race -count=1 ./...
   verify:

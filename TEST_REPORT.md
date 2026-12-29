@@ -1,5 +1,9 @@
 # v3.0.0-rc.3 development verification
 
+## CI runner selection (2026-12-29)
+
+Run `52365250398` attempts 1 and 2 completed Windows and Ubuntu checks successfully but cancelled macOS before any test steps. Use the documented standard `macos-15-intel` runner for native macOS core checks in both Core CI and Windows Release; retain all test assertions and publish dependencies. Also compile the Darwin ARM64 executable and test binary. This does not establish native Apple Silicon runtime compatibility; native ARM64 verification remains pending before a corresponding macOS package is represented as tested. Runner availability is not guaranteed. No release or main update is performed by this development-branch change.
+
 ## Local verification (2026-12-29)
 
 Base: released rc.2 commit `073d97568d7f3f6ff783c5daa9857fbc75d02dab`. Existing Go implementation/test files reconciled to published source hashes. Linux amd64, Go 1.23.2. `go test -json -count=1 -cover ./...`: 111 PASS entries including parent tests, 97 leaf entries; 26 rc.3 entries, 22 rc.3 leaf entries. Statement coverage 73.3%. `go vet ./...` passed. First race attempt timed out in the local execution environment; repeat with `GORACE=atexit_sleep_ms=0` passed (22.184s). No assertion changes or test exclusions. Windows amd64/arm64 cross-builds succeeded; native Windows install is not asserted by cross-build.
