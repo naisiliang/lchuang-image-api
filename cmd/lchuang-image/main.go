@@ -33,7 +33,7 @@ func confirm(word string) bool {
 }
 func usage() {
 	fmt.Fprintln(os.Stderr, "lchuang-image-api "+version+`
-Commands: doctor, bind, plan, run, batch, resume, recover, status, migrate, retry, unlock, models, version
+Commands: doctor, bind, plan, run, batch, batch-plan, audit, capabilities, resume, recover, status, migrate, retry, unlock, models, version
 Every command accepts --skill-dir PATH (otherwise parent of bin directory).
 Install/bind is a human-only action. plan/doctor never send network requests.
 run --prompt TEXT [--model ID] [--ratio 16:9] [--resolution 2K] [--size 1920x1080]
@@ -82,6 +82,9 @@ func execute(args []string) error {
 		return nil
 	}
 	cmd := args[0]
+	if has([]string{"audit", "batch-plan", "capabilities"}, cmd) {
+		return professionalCommand(cmd, args[1:])
+	}
 	if cmd == "version" || cmd == "--version" {
 		fmt.Println(version)
 		return nil

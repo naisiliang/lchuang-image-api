@@ -332,6 +332,12 @@ func optimize(s Spec) string {
 		extra = "Use the shared product references as the identity anchor on every panel; preserve visible shape, proportions, color, logos, interfaces and materials. Design distinct useful views with a consistent art direction. Never invent dimensions, specifications, certifications or performance claims."
 	case "product-photography":
 		extra = "Use physically plausible reflections, controlled studio lighting, realistic materials, and an uncluttered product-focused composition."
+	case "product-macro":
+		extra = "Show only visible, reference-supported construction and material details. Use purposeful macro framing, coherent reflections and realistic depth of field. Do not invent internals, specifications or labels."
+	case "editorial-layout":
+		extra = "Use intentional typography hierarchy, reading order, margins and negative space. Preserve supplied wording exactly; leave room for later typesetting when exact text cannot be assured."
+	case "architecture":
+		extra = "Respect spatial geometry, perspective, material scale, requested architectural style and plausible lighting. Do not invent floor plan dimensions or structural claims."
 	case "brand-identity":
 		extra = "Keep supplied brand identity, palette, typography and layout rules consistent; do not invent marks or certifications."
 	case "social-media":

@@ -37,6 +37,46 @@ jobs:
       - run: go test -count=1 -cover ./...
       - if: runner.os == 'Linux'
         run: go test -race -count=1 ./...
+      - name: 100 serial mock requests and offline audit
+        if: runner.os == 'Linux'
+        env:
+          LCHUANG_STRESS_100: '1'
+        run: go test -count=1 -run '^TestProfessional100SerialMock      - run: go build ./cmd/lchuang-image
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          python scripts/package.py --arch amd64
+          $version = (Get-Content -LiteralPath '.\skill\lchuang-image-api\VERSION' -Raw).Trim()
+          $zip = ".\dist\lchuang-image-api-v${version}-windows-amd64.zip"
+          $expected = ((Get-Content -LiteralPath ($zip + '.sha256') -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $expected) { throw 'Release ZIP checksum mismatch' }
+          $expanded = Join-Path $PWD 'build\smoke-expanded-amd64'
+          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
+          & '.\scripts\test-install.ps1' -Stage $expanded
+      - name: Windows PowerShell 7 archive smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & '.\scripts\test-install.ps1' -Stage '.\build\smoke-expanded-amd64'
+ -v ./cmd/lchuang-image
+      - name: Native POSIX package installation and upgrade
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) os=linux ;;
+            macOS) os=darwin ;;
+            *) exit 1 ;;
+          esac
+          python3 scripts/package-posix.py --os "$os" --arch amd64
+          version=$(tr -d '\r\n' < skill/lchuang-image-api/VERSION)
+          archive="lchuang-image-api-v${version}-${os}-amd64.tar.gz"
+          (cd dist; if [ "$RUNNER_OS" = Linux ]; then sha256sum -c "$archive.sha256"; else shasum -a 256 -c "$archive.sha256"; fi)
+          dest="$RUNNER_TEMP/lchuang-posix-smoke"
+          mkdir -p "$dest"
+          tar -xzf "dist/$archive" -C "$dest"
+          sh scripts/test-install-posix.sh "$dest"
       - run: go build ./cmd/lchuang-image
       - if: runner.os == 'Windows'
         shell: powershell

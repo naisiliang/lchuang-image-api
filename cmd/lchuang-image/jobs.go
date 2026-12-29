@@ -868,7 +868,7 @@ func runJob(root, dir string, b Binding, c LocalConfig, r Registry, recoverOnly,
 			}
 			continue
 		}
-		if s.Status != "pending" || hasPartial(dir, t.ID) {
+		if s.Status != "pending" || hasPartial(dir, t.ID) || s.Response != nil {
 			blocked = true
 			stop = errors.New("prior request incomplete or failed; never automatically resend")
 			continue

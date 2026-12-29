@@ -12,3 +12,13 @@ Task fields: `model`, `family`, `protocol`, `prompt`, `images`, `mask`, `ratio`,
 Protocol auto selection uses model family (GPT Image / Gemini image-like names) or registry. Unknown aliases need `--family` or explicit protocol. `openai` (Images) and `gemini` (`generateContent` v1beta) are defaults; `gemini-v1` is explicit. `openai-responses` requires configured `responses_model`; `gemini-interactions` requires configured `api_revision`. These two explicit adapters are experimental until verified against your gateway. A request error never changes the model, parameters, protocol or gateway automatically.
 
 For rc.3 receive diagnostics, bounded partial files, verified local promotion, phase timings and unknown-outcome reconciliation, see [reliability.md](reliability.md). Never disclose or auto-delete private raw/partial responses. A complete HTTP body still requires image decode and delivery validation.
+
+## Offline professional commands (rc.3 development)
+
+Use the installed native executable. PowerShell examples use `& $exe`; on POSIX use `"$exe"` instead.
+
+- `batch-plan --plan FILE`: validates every batch item against the current local registry, approved endpoint and reference files; outputs the planned POST count, per-item model, protocol, reference count, optimization/upscale flags and sanitized plan. No job or image is generated, and no request is sent. Changes to files or configuration after preview require another preview; batch itself revalidates and snapshots inputs.
+- `capabilities --model ID [--family openai|gemini] [--protocol ID]`: reports the local model capability profile, including conservative inferred profiles for new names. `gateway_availability=not_verified` is intentional. Does not query a model list or certify supported native resolutions.
+- `audit --job DIR`: uses the job lock; independently checks recorded state, response SHA-256 (when recorded), input snapshot SHA-256, final image decoding, dimensions, format, alpha, native image hashes and recorded native contract. Exact duplicate hashes are flagged as warnings. The report is printed as JSON; it does not alter task records or recover/re-send images. `REVIEW` returns a nonzero exit code and requires inspection. `visual_review=not_performed` always; use actual image viewing for identity, text, composition, and commercial quality. Audit assumes a trusted, locally stored job and does not follow paths outside it.
+
+New workflow IDs: `product-macro`, `editorial-layout`, `architecture`. Existing built-in prompt guidance is unchanged. If an older pending task used one of these names as an unknown custom workflow, its newly built request fingerprint can differ; it will be blocked rather than silently sent with changed wording.

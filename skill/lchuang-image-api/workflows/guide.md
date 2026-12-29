@@ -6,6 +6,9 @@ Choose only the applicable workflow. The executable adds a compact matching cons
 | commercial-poster | Hero product, hierarchy, framing, negative space, brand palette, exact supplied copy; no invented brand or hardware specs. |
 | product-detail | Shared original references across every task, product identity, consistent palette/light/type, distinct panel purpose. Main, scene, detail, feature, size and benefits only with verified specifications. |
 | product-photography | Camera angle, materials, reflections, controlled lights, surface, realistic shadows, uncluttered framing. |
+| product-macro | Reference-supported close-ups, material detail and believable depth of field; never invent hidden components. |
+| editorial-layout | Exact supplied copy, reading order, grids, margins and room for precise later typesetting. |
+| architecture | Accurate perspective, material scale, coherent environmental lighting; no invented dimensions. |
 | brand-identity | Respect supplied logo and brand standards. For pixel-perfect logos use source assets/compositing rather than regenerated lettering. |
 | social-media | Platform, ratio, safe margins, mobile hierarchy and legibility. |
 | cinematic | Narrative moment, camera placement, coherent grading, atmosphere and lighting. |

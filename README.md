@@ -60,7 +60,7 @@ PNG/JPEG 全图解码验证；显式 `--size` 可局部后处理到目标像素�
 
 ## 开发与发布
 
-开发环境 Go 1.23+；核心无第三方 Go 模块。`go test ./...`、`go vet ./...`、`python scripts/package.py --arch amd64`，ARM64 改 `--arch arm64`。Python 仅用于开发打包，用户不需要。Linux/macOS 可构建 CLI 但未提供桌面安装包。Windows CI 和发布工作流已准备，实际运行结果以 GitHub Actions 为准。GitHub Release workflow 在 main 首次提交新候选版本或推送版本标签后构建 Windows ZIP 与 SHA-256，并标记 prerelease；现有同名 Release 不覆盖。发布前应运行真实 GPT/Gemini 单图、编辑、至少30张连续任务、Windows 10/11 安装升级验收。
+开发环境 Go 1.23+；核心无第三方 Go 模块。`go test ./...`、`go vet ./...`、`python scripts/package.py --arch amd64`，ARM64 改 `--arch arm64`。Python 仅用于开发打包，用户不需要。Linux/macOS 开发分支已新增预编译 tar.gz 打包与 POSIX 安装脚本；公开发行及实机验证以对应 CI 为准。Windows CI 和发布工作流已准备，实际运行结果以 GitHub Actions 为准。GitHub Release workflow 在 main 首次提交新候选版本或推送版本标签后构建 Windows ZIP 与 SHA-256，并标记 prerelease；现有同名 Release 不覆盖。发布前应运行真实 GPT/Gemini 单图、编辑、至少30张连续任务、Windows 10/11 安装升级验收。
 
 维护者：本仓库日常开发使用分支和 Pull Request，合并 main 前查看 CI。发布新候选版时只更新 `skill/lchuang-image-api/VERSION`（Go 编译嵌入，安装时校验执行器版本），在 main 触发发布工作流；不要覆盖已有 Release。另有 `scripts/publish-github.ps1` 供将源码发布到自己的新仓库（详见 PUBLISH_GITHUB.md）。公开前检查 MIT 许可及源码，不包含本机配置、密钥、图片或日志。不会自动下载安装未知代码。回滚/卸载使用发布包 `rollback.ps1`（先关闭 Codex）。
 
@@ -69,3 +69,19 @@ License: MIT. Go runtime notice in GO-LICENSE.txt. Security limitations: [SECURI
 ### rc.3 响应异常与专业工作流
 
 HTTP 200 不等于图片交付成功。新版记录响应头、接收字节数、阶段耗时及错误分类；最多保留 128 MiB 的私有部分响应，绝不自动重发未知任务。仅对完整标记及哈希验证一致的响应执行本地恢复。详见 [可靠性和账单核对](skill/lchuang-image-api/references/reliability.md) 与 [专业产品系列工作流](skill/lchuang-image-api/workflows/product-series.md)。不要将响应文件、密钥或私有任务直接提交到 GitHub。
+
+### 专业离线预检与技术审核
+
+- `batch-plan --plan FILE`：逐项验证批量计划、模型路由、参考图、费用请求数量及布尔参数，不发送网络请求。
+- `capabilities --model ID`：查看本地能力配置，未知兼容模型使用保守配置，不代表网关已支持该模型。
+- `audit --job DIR`：独立验证任务记录、响应与图片哈希、真实像素、透明度及原生图片，发现缺失或异常返回 REVIEW。视觉审核仍需实际查看图片，不自动重复付费。
+
+### Linux / macOS 开发安装包（候选功能）
+
+维护者可用 `python scripts/package-posix.py --os linux --arch amd64`（macOS 为 `--os darwin`，ARM 为 `--arch arm64`）构建预编译 tar.gz。用户使用已核验来源和 SHA-256 的对应架构包，解压后执行：
+
+```sh
+sh ./install.sh --skills-dir "$HOME/.agents/skills" --config "$HOME/.codex"
+```
+
+升级已有安装时指定相同 Skills 父目录并省略 `--config`、`--auth`、`--image-provider`，以保留原绑定。可选 `--local-config /path/config.local.json` 导入独立网关。仅脚本化且已核对实际网关时才使用 `--approve-gateway`。安装器在同一文件系统暂存，离线 bind/doctor 后切换，保留旧版至 Skills 目录之外的 `.lchuang-backup.*`。先关闭 Codex 及运行中的图片任务；发生失败不要删除备份或强行清锁。没有原生 ARM 运行验收的包仅视为交叉编译产物。当前 GitHub Release 仍以 Windows 为公开发行目标，不能把开发打包产物当成已经发布的正式版本。

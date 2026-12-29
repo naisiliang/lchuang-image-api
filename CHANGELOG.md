@@ -2,6 +2,11 @@
 
 ## 3.0.0-rc.3 — response reliability candidate
 
+- Add offline batch-plan, local model capabilities and independent job audit; detect technical delivery faults and exact duplicates without claiming semantic visual verification or resending requests.
+- Add opt-in macro product, editorial layout and architecture prompt guidance; preserve existing prompt templates and literal-prompt behavior.
+- Add POSIX native archive packaging and staged offline installer; preserve existing binding/local config/user registry on upgrade, back up prior installation, and test native Linux/macOS installation in CI. Public POSIX release assets remain pending.
+- Add 100 serial local mock POST stress regression, technical audit and resume check; do not allow pending tasks with prior response evidence to proceed to request submission.
+
 - Journal response headers and phase timings before consuming the response body. Keep bounded private partial response files, distinguish read, cap and storage errors, record observed bytes and SHA-256, and never treat incomplete transport as a delivered image.
 - Verify complete response markers and hashes before local promotion/recovery; no automatic paid resend. Explicit unknown count, reconciliation guidance and stronger pending-state guards. Keep rc.2/legacy job recovery; no model routing or request fingerprint change.
 - Exercise truncated HTTP 200, timeout, declared/body caps, simulated write failure, abrupt process kill, cross-process locking, verified recovery and legacy jobs using local fixtures only.
