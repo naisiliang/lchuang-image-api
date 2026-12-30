@@ -1,12 +1,12 @@
-# lchuang-image-api v3.0.0-rc.4
+# lchuang-image-api v3.0.0
 
-Corrective candidate after real RC.3 gateway acceptance (9 of 10 image tasks delivered, one recovered retry). Not a stable release.
+The stable-version source promotes the functionally accepted RC.4 implementation. Installation must use the newly built, actually published v3.0.0 archives, not renamed candidate packages.
 
-- GPT tier requests accept verified larger native dimensions when both dimensions meet the minimum and aspect matches. Requested native size and actual raster stay visible. Strict native and exact final pixel controls are retained, no fake upscale.
-- New jobs record their maximum attempts (three, or one with --no-retry). Never-sent resumed items inherit that policy; historical unknown and archived prior attempts are not automatically replayed. Legacy jobs without policy stay single-attempt.
-- Clear transport error codes and independent attempt reporting; full-product prompt framing and hash-bound visual review guidance.
-- All RC.3 GPT/Gemini generation/edit, reference batch, static WebP, offline image prep, audit, recover and install protections remain.
+- GPT Image and Gemini/Nano Banana generation and editing, reference-guided serial batches, exact output pixels and native resolution tracking, static PNG/JPEG/lossless WebP, and hash-bound human review.
+- Inherit approved Codex gateway and credentials or configure a separate approved gateway. No credentials or private job evidence shipped.
+- Eligible generation failures retry at most twice; success stops immediately; exhausted failures report their actual cause. Never-sent pending tasks inherit recorded retry limits; historical unknown and archived attempts are not automatically replayed.
+- Maintainer-reported RC.4 functional acceptance: 12 of 13 logical tasks delivered, 15 POSTs including 2 automatic retries, 11 visual PASS, one preserved historical needs_review, one preserved three-attempt gateway 503 failure. A separately successful replacement closes the Gemini logical three-image series; the original batch was not a single-job 3/3 success. This does not guarantee gateway uptime, upstream exactly-once requests, or perfect visual fidelity.
 
-Windows x64, Linux x64, macOS Intel are the native test targets; Windows ARM64 cross-build is experimental. Full ICC/CMYK transforms and animated formats are unsupported. Unsigned platform executables and non-notarized macOS archives are disclosed. Use archive SHA-256 and independently verify GitHub provenance. Final live acceptance and exact package validation are required before stable.
+Supported: Windows x64, Linux amd64, macOS Intel. Windows ARM64 is experimental (cross-build only). Apple Silicon and Linux ARM64 are not certified native targets. Windows executables are not Authenticode signed; macOS packages are not Developer ID signed or notarized. Verify SHA256SUMS, BUILD-INFO and GitHub artifact provenance. Provenance is not a platform code signature.
 
-See FINAL_ACCEPTANCE.md for gates, and the current CI/release workflow for actual results.
+Animation, full ICC/CMYK conversion and unverified protocols are outside scope. The final release build and its checks must succeed before installation as stable.

@@ -1,6 +1,6 @@
 # v3.0.0 Final Release Gate
 
-Status: NOT READY for stable. v3.0.0-rc.4 is published and its business source is frozen for promotion. A prerelease may be published by the existing verification workflow, but a stable release must not be created merely because CI is green.
+Status: FUNCTIONAL GO on the frozen RC.4 source; stable publication pending maintainer configuration confirmation, final tag build and verification. No stable release exists merely because this document is committed.
 
 ## Current evidence
 
@@ -45,4 +45,11 @@ Publish rc.4 only through its existing verified prerelease workflow. Create v3.0
 
 Maintainer-provided reports identify the installed candidate as `c0b2232c9e43ab4dad885ef7219c9ad30ea05e5d`. The two RC.4 live phases delivered 11/12 logical tasks in 14 POSTs; 10 visual PASS, one historical needs_review retained, one undelivered. E03 received three HTTP 503 gateway-unavailable responses, stopped at the retry cap, and was not replayed; E04/E05 completed via resume of unsent tasks. No new executor defect established. GPT E06 passed its visual follow-up. Prior retry mock 11/11, native-runner CI and candidate publication/provenance evidence retained. This does not certify 100% gateway availability.
 
-Remaining: complete the Gemini batch acceptance (either a documented replacement closure explicitly accepted by the maintainer or a complete fresh three-image batch under the existing gate), review the pre-existing configuration hash difference without exposing credentials, and explicitly approve supported platforms/unsigned status. No price gate. Do not replay historical unknown or exhausted jobs. See STABLE_RELEASE_PREPARATION.md. The stable approval record must not be created until these gates are actually met. Stable publication is tag-only and refuses business-source drift from the verified candidate.
+Subsequent E03-R1 evidence closes the logical series as documented below. Do not replay historical unknown or exhausted jobs. No price gate. Stable publication is tag-only and refuses business-source drift from the verified candidate.
+
+## Final functional closure (2026-12-30)
+
+- Maintainer-provided final acceptance and structured results report functional GO for RC.4 `c0b2232c9e43ab4dad885ef7219c9ad30ea05e5d`. E03-R1 is a separate successful Gemini white-background replacement (HTTP 200, one attempt, 2048x2048 native JPEG to same-size PNG, technical and visual PASS). Original E03 retains three HTTP 503 responses. E04/E05 were resumed pending tasks; the replacement completes the logical series across jobs, not a single-job 3/3 success.
+- Combined RC.4 evidence: 13 logical tasks, 12 deliveries, 15 POSTs including two retry POSTs, 11 visual PASS, one historical needs_review, one no-artifact gateway failure, zero unknown. Same-commit candidate installation and provenance reported verified. Earlier failed records remain unchanged. This is not a population success-rate guarantee.
+- Release engineering commit `6b9491048f2b7519fc8d62536b4500d00aeb06be` passed [three-platform Core CI](https://github.com/naisiliang/lchuang-image-api/actions/runs/52767708195), including packaging-policy tests. Stable version source preparation changes only allowlisted release metadata/docs relative to that commit. Exact stable-tag packages still require fresh builds and checks.
+- Report confirms supported Windows x64, Linux amd64, macOS Intel; experimental Windows ARM64; unsigned Windows/macOS and absent macOS notarization disclosed. The current configured gateway is reported approved and local configuration/authentication remained unchanged during the test phase. A pre-phase configuration hash discrepancy remains unexplained and explicitly awaits maintainer confirmation of the intended current configuration. No approval record is created on this preparation branch until actual approval is provided. Private evidence, keys, configuration, hashes of credentials, local paths and images are excluded from publication.

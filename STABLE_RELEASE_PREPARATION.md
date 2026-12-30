@@ -1,6 +1,6 @@
 # Stable release preparation (2026-12-30)
 
-This is a release-engineering branch, not a stable release or a signed approval. The source version remains 3.0.0-rc.4. Public rc.4 is frozen.
+This is a release-engineering branch, not a stable release or a signed approval. The preparation branch now stages source version 3.0.0. Public rc.4 remains frozen and published; no stable tag has been authorized by this commit.
 
 ## Evidence
 
@@ -17,4 +17,4 @@ This is a release-engineering branch, not a stable release or a signed approval.
 5. Set VERSION to 3.0.0 and update release docs. Keep business source unchanged. Run final CI. Merge reviewed commit to main and create the exact v3.0.0 tag only after approval. Stable main pushes do not publish; matching stable tags require approval and source-diff verification. Build new archives, do not rename candidate archives. Validate all checksums, provenance and publication status. No prerelease flag for stable.
 6. Verify installed stable package offline against its actual commit and preserve configuration and history. Do not call the release signed or promise perfect model output.
 
-The new policy has not yet been verified in GitHub CI. This document is preparation only.
+The release-engineering policy passed Core CI 52767708195 on commit 6b94910. E03-R1 has since passed and the maintainer-provided report gives functional GO for the completed logical product series. The report confirms platform scope and signing limitations. The pre-existing configuration hash difference remains pending explicit maintainer confirmation of the current intended configuration. This branch contains no stable approval record; final source CI and stable tag builds are distinct checks.

@@ -1,3 +1,10 @@
+# v3.0.0 — stable release preparation
+
+- Promote the functionally accepted RC.4 generation, editing, batch, image integrity and bounded retry implementation without business-code changes.
+- Document the final logical Gemini series closure while retaining historical gateway and visual-review failures.
+- Add explicitly approved tag-only stable publication, native package checks and artifact provenance verification. No new provider protocol or platform signing is claimed.
+- Final stable archives must be built under the approved tag; candidate archives are not stable archives.
+
 # v3.0.0-rc.4 corrective candidate (2026-12-30)
 
 - Distinguish GPT tier minimum/aspect from strict native exact pixels and final exact output; preserve larger valid images with actual pixel metadata and explicit size warning.

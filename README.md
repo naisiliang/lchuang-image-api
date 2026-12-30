@@ -1,14 +1,14 @@
-# lchuang-image-api · v3.0.0-rc.4 (release candidate)
+# lchuang-image-api · v3.0.0
 
 Codex 生图 Skill：GPT Image + Gemini/Nano Banana 双引擎，动态模型名称、独立或继承网关、可恢复批量任务、专业提示词与图片质检。Windows 独立 Go 可执行文件，无须 Python/SDK/Go 运行环境。
 
-**当前源码仍是 v3.0.0-rc.4 候选版，尚未达到 stable 发布门槛。** rc.2 历史真实验收累计 8 次图片请求，7 张交付、1 次结果未知；rc.3 的真实网关和完整平台安装验收需单独完成。自动化和 mock 测试不代表用户网关可用。默认模型为 `gpt-image-2`；新模型按精确 ID 透传，但未知高级参数和新协议不作能力保证。不得向未授权网关发送凭证。详见 [最终验收门槛](FINAL_ACCEPTANCE.md) 和 [真实网关验收计划](REAL_GATEWAY_ACCEPTANCE_PLAN.md)。
+**v3.0.0 正式版源码以通过功能验收的 RC.4 为基础。** 实际安装请以 GitHub 已发布的版本及校验文件为准。RC.4 累计真实验收13项任务、12张技术交付、15次图片POST（含2次自动重试）、11张视觉通过；原三次503失败及一张历史待审核均保留。补充主图与已交付的两图组成逻辑产品系列，不等同于原批次一次性成功。自动化与小样本实测不保证网关始终可用。默认模型为 `gpt-image-2`；兼容模型按精确 ID 透传，但未知高级参数与新协议不作能力保证。不得向未授权网关发送凭证。详见 [最终验收门槛](FINAL_ACCEPTANCE.md) 和 [真实网关验收计划](REAL_GATEWAY_ACCEPTANCE_PLAN.md)。
 
 ## 下载与安装（Windows 10/11）
 
 完整安装、升级、回滚和离线 doctor 步骤见 [INSTALL.md](INSTALL.md)。
 
-- [GitHub Releases（预发布安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择已实际发布的 `v3.0.0-rc.4` 的 Windows ZIP 及同名 `.sha256`。如果首次构建尚未完成，查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
+- [GitHub Releases（安装包）](https://github.com/naisiliang/lchuang-image-api/releases)：选择已实际发布的 `v3.0.0` 的 Windows ZIP 及同名 `.sha256`。如果正式版尚未发布，继续使用已发布的 RC.4 或查看 [Actions](https://github.com/naisiliang/lchuang-image-api/actions)，不要把源码 ZIP 当成二进制发布包。
 - [开发源码](https://github.com/naisiliang/lchuang-image-api/tree/main)：用于审查、开发和编译。
 
 
@@ -28,7 +28,7 @@ Codex 生图 Skill：GPT Image + Gemini/Nano Banana 双引擎，动态模型名�
 
 ## 从 GitHub 拉取并安装（包括 Codex）
 
-Windows PowerShell（需要 Git；不需要 Go 或 Python；候选 Release 资产必须已发布）：
+Windows PowerShell（需要 Git；不需要 Go 或 Python；对应 Release 资产必须已发布）：
 
 ```powershell
 git clone https://github.com/naisiliang/lchuang-image-api.git
@@ -62,9 +62,9 @@ PNG/JPEG/静态 WebP 全图解码验证。交付支持 PNG、JPEG 和静态无�
 
 ## 开发与发布
 
-开发环境 Go 1.26+；静态 WebP 编解码使用锁定的纯 Go 依赖，安装用户不需要 Go、Python 或外部图像环境。候选包矩阵为 Windows x64/ARM64、Linux x64、macOS Intel；每个归档含 `BUILD-INFO.json`，外部 `.sha256` sidecar 校验归档，候选 Release 聚合 `SHA256SUMS`。本地包不能证明原生运行通过，平台安装结果以精确提交的 GitHub 工作流为准。维护者命令和发布门槛见 [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md)。当前不把候选版本标记为 stable。
+开发环境 Go 1.26+；静态 WebP 编解码使用锁定的纯 Go 依赖，安装用户不需要 Go、Python 或外部图像环境。正式支持矩阵为 Windows x64、Linux x64、macOS Intel；Windows ARM64 为实验性交叉构建；每个归档含 `BUILD-INFO.json`，外部 `.sha256` sidecar 校验归档，Release 聚合 `SHA256SUMS`。本地包不能证明原生运行通过，平台安装结果以精确提交的 GitHub 工作流为准。维护者命令和发布门槛见 [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md)。正式版由获批的匹配标签触发安全发行。
 
-维护者：开发与检查在隔离分支完成；发布候选包需通过精确提交上的 Core CI 和 Candidate release 工作流。Windows 使用 `rollback.ps1`，Linux/macOS 使用 `rollback.sh`；回滚前停止 Codex 和图片任务，并保留任务目录。稳定版 tag 只能在全部门槛通过及维护者批准后创建。
+维护者：开发与检查在隔离分支完成；发布候选包需通过精确提交上的 Core CI 和 Verified release 工作流。Windows 使用 `rollback.ps1`，Linux/macOS 使用 `rollback.sh`；回滚前停止 Codex 和图片任务，并保留任务目录。稳定版 tag 只能在全部门槛通过及维护者批准后创建。
 
 License: MIT. Go runtime notice in `GO-LICENSE.txt`; `golang.org/x/image` license in `X-IMAGE-LICENSE.txt`; WebP encoder license in `NATIVEWEBP-LICENSE.txt`. Security limitations: [SECURITY.md](SECURITY.md). Test scope: [TEST_REPORT.md](TEST_REPORT.md).
 
@@ -78,7 +78,7 @@ HTTP 200 不等于图片交付成功。新版记录响应头、接收字节数�
 - `capabilities --model ID`：查看本地能力配置，未知兼容模型使用保守配置，不代表网关已支持该模型。
 - `audit --job DIR`：独立验证任务记录、响应与图片哈希、真实像素、透明度及原生图片，发现缺失或异常返回 REVIEW。视觉审核仍需实际查看图片，不自动重复付费。
 
-### Linux / macOS 开发安装包（候选功能）
+### Linux / macOS 安装包
 
 维护者可用 `python scripts/package-posix.py --os linux --arch amd64`（macOS 为 `--os darwin`，ARM 为 `--arch arm64`）构建预编译 tar.gz。用户使用已核验来源和 SHA-256 的对应架构包，解压后执行：
 
@@ -98,12 +98,12 @@ ICC、显式 sRGB、非 sRGB PNG 色彩元数据和 CMYK 图片原样交付时�
 
 输出 `.webp` 使用本地静态无损 WebP 编码器；透明通道由离线回归覆盖。动画 WebP、APNG、GIF 不会被降格成静帧。图片结构、产品一致性、文字和商业可用性由人查看，随后可运行 `review --job DIR --task TASK-ID --review-file review.json`。报告默认 `needs_review`，并核对审核时与当前产物一致的 SHA-256。
 
-### 候选版发行安全
+### 发行安全
 
-新版打包仅复制明确列出的公开文件，生成 `BUILD-INFO.json`（构建提交、Go 工具链、模块版本、文件哈希），拒绝符号链接及非预期归档成员。Go 模块校验、固定版本漏洞扫描、完整平台测试及归档校验是发布门槛。发布工作流计划提供 Windows x64/ARM64、经原生安装测试的 Linux x64 与 macOS Intel 归档及 SHA-256，并使用 GitHub artifact attestation 验证来源。具体可下载资产及证明以实际 Release 为准；Apple Silicon/Linux ARM64 未完成原生运行验收，不宣称已发行。使用 `gh attestation verify ARCHIVE --repo naisiliang/lchuang-image-api` 检查实际存在的构建证明；这不是 Authenticode 签名。正式版本仍需独立最终验收，候选版本工作流不自动标记稳定版。
+新版打包仅复制明确列出的公开文件，生成 `BUILD-INFO.json`（构建提交、Go 工具链、模块版本、文件哈希），拒绝符号链接及非预期归档成员。Go 模块校验、固定版本漏洞扫描、完整平台测试及归档校验是发布门槛。发布工作流构建 Windows x64/ARM64、经原生安装测试的 Linux x64 与 macOS Intel 归档及 SHA-256，并使用 GitHub artifact attestation 验证来源。具体可下载资产及证明以实际 Release 为准；Apple Silicon/Linux ARM64 未完成原生运行验收，不宣称已发行。使用 `gh attestation verify ARCHIVE --repo naisiliang/lchuang-image-api` 检查实际存在的构建证明；这不是 Authenticode 签名。Windows EXE 未做 Authenticode 签名，macOS 未做 Developer ID 签名或公证。正式版本仅在维护者批准后从匹配标签发行。
 
 ### rc.4 实测修复
 
 `--resolution` 是原生分辨率档位，不等于精确像素。GPT 返回同构图比例、宽高均不低于所请求档位的图片时，接受并如实记录请求尺寸与实际原生尺寸的差异；默认保留较大的原图。低于档位或比例异常仍需审查。`--size` 是明确的最终像素目标，采用默认不裁切、不放大的本地处理；`--resize native` 的 GPT 原生尺寸要求仍为严格匹配。不得通过放大冒充原生档位。
 
-新任务将 `max_attempts` 写入 manifest，`resume` 对未发送且无任何尝试证据的任务继承三次尝试上限或 `--no-retry` 的单次上限。旧任务未记录重试策略时仍采用单次；已提交的 unknown 和已有尝试归档的 pending 不自动重放。新候选版本仍需 CI 与真实网关复验。
+新任务将 `max_attempts` 写入 manifest，`resume` 对未发送且无任何尝试证据的任务继承三次尝试上限或 `--no-retry` 的单次上限。旧任务未记录重试策略时仍采用单次；已提交的 unknown 和已有尝试归档的 pending 不自动重放。生图核心变更后须进行对应回归与真实网关复验。
