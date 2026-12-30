@@ -1,6 +1,6 @@
 # v3.0.0 Final Release Gate
 
-Status: FUNCTIONAL GO on the frozen RC.4 source; stable publication pending maintainer configuration confirmation, final tag build and verification. No stable release exists merely because this document is committed.
+Status: FUNCTIONAL GO and maintainer-approved for controlled stable publication. Exact stable source CI, tag build, package checks and provenance verification remain required. Publication is not complete merely because this approval is committed.
 
 ## Current evidence
 
@@ -53,3 +53,7 @@ Subsequent E03-R1 evidence closes the logical series as documented below. Do not
 - Combined RC.4 evidence: 13 logical tasks, 12 deliveries, 15 POSTs including two retry POSTs, 11 visual PASS, one historical needs_review, one no-artifact gateway failure, zero unknown. Same-commit candidate installation and provenance reported verified. Earlier failed records remain unchanged. This is not a population success-rate guarantee.
 - Release engineering commit `6b9491048f2b7519fc8d62536b4500d00aeb06be` passed [three-platform Core CI](https://github.com/naisiliang/lchuang-image-api/actions/runs/52767708195), including packaging-policy tests. Stable version source preparation changes only allowlisted release metadata/docs relative to that commit. Exact stable-tag packages still require fresh builds and checks.
 - Report confirms supported Windows x64, Linux amd64, macOS Intel; experimental Windows ARM64; unsigned Windows/macOS and absent macOS notarization disclosed. The current configured gateway is reported approved and local configuration/authentication remained unchanged during the test phase. A pre-phase configuration hash discrepancy remains unexplained and explicitly awaits maintainer confirmation of the intended current configuration. No approval record is created on this preparation branch until actual approval is provided. Private evidence, keys, configuration, hashes of credentials, local paths and images are excluded from publication.
+
+## Maintainer approval (2026-12-31)
+
+The maintainer explicitly confirmed the intended current Codex configuration and gateway, accepted Windows x64, Linux amd64 and macOS Intel support and unsigned Windows/macOS distribution, recognized final functional acceptance, and authorized v3.0.0 build, verification and GitHub publication. Windows ARM64 remains experimental; no native Apple Silicon or Linux ARM64 certification is claimed. The pre-existing configuration hash discrepancy is retained as unexplained history, not attributed to the executor. The approval is recorded in STABLE_RELEASE_APPROVAL.json. Prior pending approval statements above describe historical stages, not current blockers. Exact stable source CI and tag verification remain mandatory. No new paid image tests are required unless business source changes.

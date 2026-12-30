@@ -18,3 +18,7 @@ This is a release-engineering branch, not a stable release or a signed approval.
 6. Verify installed stable package offline against its actual commit and preserve configuration and history. Do not call the release signed or promise perfect model output.
 
 The release-engineering policy passed Core CI 52767708195 on commit 6b94910. E03-R1 has since passed and the maintainer-provided report gives functional GO for the completed logical product series. The report confirms platform scope and signing limitations. The pre-existing configuration hash difference remains pending explicit maintainer confirmation of the current intended configuration. This branch contains no stable approval record; final source CI and stable tag builds are distinct checks.
+
+## Approval recorded (2026-12-31)
+
+Maintainer approval and confirmation of intended current configuration have now been obtained and recorded in STABLE_RELEASE_APPROVAL.json. The historical hash discrepancy has not been explained or erased. The completed logical series across jobs is accepted as functional evidence; the original 503 failure remains preserved. All remaining actions are exact-source CI, fast-forward integration, matching stable tag, package validation, provenance and publication verification. Stable package installation verification follows publication. No new generation requests were sent for this promotion.

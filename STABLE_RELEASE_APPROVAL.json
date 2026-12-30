@@ -1,0 +1,18 @@
+{
+  "release_tag": "v3.0.0",
+  "candidate_tag": "v3.0.0-rc.4",
+  "candidate_commit": "c0b2232c9e43ab4dad885ef7219c9ad30ea05e5d",
+  "maintainer_approved": true,
+  "live_matrix_pass": true,
+  "unsigned_platforms_accepted": true,
+  "configuration_reviewed": true,
+  "stable_platforms": [
+    "windows-amd64",
+    "linux-amd64",
+    "darwin-amd64"
+  ],
+  "experimental_platforms": [
+    "windows-arm64"
+  ],
+  "evidence": "Maintainer final functional acceptance report dated 2026-12-30 and explicit release approval dated 2026-12-31: 13 logical tasks, 12 technical deliveries, 15 image POSTs including 2 retries, 11 visual PASS, one preserved historical needs_review, one preserved three-attempt HTTP 503 failure, zero RC.4 unknown outcomes. E03-R1 closes the logical Gemini series across jobs, not an original single-job 3/3 success. Maintainer confirmed intended current Codex configuration and gateway, accepted unsigned Windows/macOS and the stated platform scope, and authorized stable publication. Historical config hash difference is retained without attributing its cause. RC.4 CI 52596212076 and candidate release 52596212128; release policy CI 52767708195. Exact stable source CI, tag build, archive validation and provenance still required. No private evidence or credentials published."
+}
