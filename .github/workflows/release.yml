@@ -1,4 +1,4 @@
-name: Candidate release
+name: Verified release
 on:
   push:
     branches: [main]
@@ -136,7 +136,7 @@ jobs:
           pattern: '*-packages*'
           merge-multiple: true
           path: dist
-      - name: Validate candidate archives before attestation
+      - name: Validate release policy and archives before attestation
         id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,8 +144,16 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v$(tr -d '\r\n' < skill/lchuang-image-api/VERSION)"
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "$GITHUB_REF_NAME" = "$TAG"; fi
+          # Stable packages are published only from an explicitly approved matching tag.
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF" == refs/tags/* ]]; then
+            git fetch --tags --no-recurse-submodules origin
+          fi
+          MODE="$(python3 scripts/release_policy.py "$TAG" "$GITHUB_REF")"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          if [[ "$MODE" == skip ]]; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'publish=false' >> "$GITHUB_OUTPUT"
             exit 0
@@ -191,7 +199,14 @@ jobs:
           done
           (cd dist; sha256sum -c ./*.sha256)
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-file RELEASE_NOTES.md
+            MODE="$(python3 scripts/release_policy.py "$TAG" "$GITHUB_REF")"
+            if [[ "$MODE" == stable ]]; then
+              gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --notes-file RELEASE_NOTES.md
+            elif [[ "$MODE" == candidate ]]; then
+              gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --notes-file RELEASE_NOTES.md
+            else
+              exit 1
+            fi
           else
             # An existing tag must already identify the commit just built.
             if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then

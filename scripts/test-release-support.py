@@ -37,4 +37,47 @@ class ReleaseStaging(unittest.TestCase):
         except (OSError,NotImplementedError):self.skipTest('symlink privilege unavailable')
         with self.assertRaises(RuntimeError):r.stage_public(self.root,self.stage,'linux')
 
+class ReleasePolicy(unittest.TestCase):
+    def setUp(self):
+        import release_policy as p
+        self.p = p
+        self.sha = 'a' * 40
+        self.record = {
+            'release_tag': 'v3.0.0', 'candidate_tag': 'v3.0.0-rc.4',
+            'candidate_commit': self.sha, 'maintainer_approved': True,
+            'live_matrix_pass': True, 'unsigned_platforms_accepted': True,
+            'configuration_reviewed': True,
+            'stable_platforms': ['windows-amd64','linux-amd64','darwin-amd64'],
+            'experimental_platforms': ['windows-arm64'],
+            'evidence': 'synthetic approval fixture',
+        }
+
+    def test_candidate_and_stable_ref_modes(self):
+        p = self.p
+        self.assertEqual(p.publication_mode('v3.0.0-rc.4','refs/heads/main'),'candidate')
+        self.assertEqual(p.publication_mode('v3.0.0-rc.4','refs/tags/v3.0.0-rc.4'),'candidate')
+        self.assertEqual(p.publication_mode('v3.0.0','refs/heads/main'),'skip')
+        self.assertEqual(p.publication_mode('v3.0.0','refs/heads/review'),'skip')
+        self.assertEqual(p.publication_mode('v3.0.0','refs/tags/v3.0.0'),'stable')
+        for tag, ref in [('v3.0.0','refs/tags/v3.0.1'),('v3.0.0-dev','refs/heads/main')]:
+            with self.assertRaises(ValueError): p.publication_mode(tag,ref)
+
+    def test_stable_approval_required(self):
+        p = self.p
+        p.validate_approval('v3.0.0',self.record,self.sha,['README.md','skill/lchuang-image-api/VERSION'])
+        for key in ('maintainer_approved','live_matrix_pass','unsigned_platforms_accepted','configuration_reviewed','evidence','stable_platforms','experimental_platforms'):
+            bad = dict(self.record); bad.pop(key)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                p.validate_approval('v3.0.0',bad,self.sha,[])
+        with self.assertRaises(ValueError):
+            p.validate_approval('v3.0.0',self.record,'b'*40,[])
+        for path in ('cmd/lchuang-image/jobs.go','go.mod','skill/lchuang-image-api/SKILL.md','scripts/install.ps1'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                p.validate_approval('v3.0.0',self.record,self.sha,[path])
+
+    def test_missing_approval_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(ValueError):
+                self.p.check_stable(root,'v3.0.0')
+
 if __name__=='__main__':unittest.main()

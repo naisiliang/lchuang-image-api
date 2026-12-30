@@ -1,6 +1,6 @@
 # v3.0.0 Final Release Gate
 
-Status: NOT READY for stable. The next candidate is v3.0.0-rc.4. A prerelease may be published by the existing verification workflow, but a stable release must not be created merely because CI is green.
+Status: NOT READY for stable. v3.0.0-rc.4 is published and its business source is frozen for promotion. A prerelease may be published by the existing verification workflow, but a stable release must not be created merely because CI is green.
 
 ## Current evidence
 
@@ -40,3 +40,9 @@ Publish rc.4 only through its existing verified prerelease workflow. Create v3.0
 - The maintainer-side reinspection of the saved M04 image contradicts the reported bottom crop; the full product base is visible. Correct the review against the actual file, not the contact sheet alone; preserve the prior record. No private image or raw response is included in this repository. Add full-product framing guidance without rewriting old request fingerprints.
 - RC.3 release run 52565994583 succeeded including the attestation step. This is workflow evidence, not independent local signature verification. Verify the installed exact archive's provenance with gh attestation verify. Authenticode remains unavailable.
 - The historical RC.3 result stays NO-GO; the new candidate has not yet passed its regressions or live acceptance. Focused RC.4 checks must cover GPT tier vs strict native/exact final size, resumed transient failures and exhaustion, and no replay of old unknown/archived tasks. No new price prerequisite.
+
+## RC.4 supplemental acceptance (2026-12-30)
+
+Maintainer-provided reports identify the installed candidate as `c0b2232c9e43ab4dad885ef7219c9ad30ea05e5d`. The two RC.4 live phases delivered 11/12 logical tasks in 14 POSTs; 10 visual PASS, one historical needs_review retained, one undelivered. E03 received three HTTP 503 gateway-unavailable responses, stopped at the retry cap, and was not replayed; E04/E05 completed via resume of unsent tasks. No new executor defect established. GPT E06 passed its visual follow-up. Prior retry mock 11/11, native-runner CI and candidate publication/provenance evidence retained. This does not certify 100% gateway availability.
+
+Remaining: complete the Gemini batch acceptance (either a documented replacement closure explicitly accepted by the maintainer or a complete fresh three-image batch under the existing gate), review the pre-existing configuration hash difference without exposing credentials, and explicitly approve supported platforms/unsigned status. No price gate. Do not replay historical unknown or exhausted jobs. See STABLE_RELEASE_PREPARATION.md. The stable approval record must not be created until these gates are actually met. Stable publication is tag-only and refuses business-source drift from the verified candidate.
